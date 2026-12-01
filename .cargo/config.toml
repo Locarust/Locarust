@@ -1,0 +1,3 @@
+# Yalnızca geliştirme: `cargo run` servisleri proje içindeki runtime/ klasöründen kullanır.
+[env]
+LOCARUST_HOME = { value = "runtime", relative = true }
