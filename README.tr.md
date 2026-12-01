@@ -2,7 +2,7 @@
 
 PHP ile proje geliştirenler için Rust ile yazılmış, ömür boyu ücretsiz ve açık kaynak (MIT) yerel geliştirme ortamı. Laragon, XAMPP ve WAMP'ın yaptığı işi lisans ücreti, açılır reklam ve internet doğrulaması olmadan yapar.
 
-[English](README.md) · **[Kılavuz: neyin nereden yönetildiği](docs/GUIDE.md)** (İngilizce)
+[English](README.md) · **[Kılavuz: neyin nereden yönetildiği](docs/GUIDE.md)** (İngilizce) · **[Wiki (Türkçe)](https://github.com/Megabre/Locarust/wiki/Ana-Sayfa)** · [Türkçe tartışmalar](https://github.com/Megabre/Locarust/discussions/categories/t%C3%BCrk%C3%A7e)
 
 ## İndir ve kur
 
