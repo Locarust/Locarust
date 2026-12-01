@@ -9,7 +9,7 @@
   "A project backup keeps the files and the database in one zip. Restoring never overwrites an existing project or database.": "A project backup keeps the files and the database in one zip. Restoring never overwrites an existing project or database.",
   "A project name may only contain lowercase letters (a-z), digits and hyphens.": "A project name may only contain lowercase letters (a-z), digits and hyphens.",
   "A project-specific config is in use.": "A project-specific config is in use.",
-  "A saved set of the selected versions (web server, PHP, databases, caches, Node, Python, Go). Can also be applied from the tray menu.": "A saved set of the selected versions (web server, PHP, databases, caches, Node, Python, Go). Can also be applied from the tray menu.",
+  "A saved set of the selected versions (web server, PHP, databases, caches, Node, Python, Go). Apply one to switch everything at once.": "A saved set of the selected versions (web server, PHP, databases, caches, Node, Python, Go). Apply one to switch everything at once.",
   "Actions": "Actions",
   "Add or improve a translation on GitHub": "Add or improve a translation on GitHub",
   "Additional directives": "Additional directives",

@@ -8,7 +8,7 @@
   "A project backup keeps the files and the database in one zip. Restoring never overwrites an existing project or database.": "Proje yedeği dosyaları ve veritabanını tek zip'te tutar. Geri yükleme var olan bir projenin ya da veritabanının üzerine asla yazmaz.",
   "A project name may only contain lowercase letters (a-z), digits and hyphens.": "Proje adı yalnızca küçük harf (a-z), rakam ve tire içerebilir.",
   "A project-specific config is in use.": "Projeye özel ayar kullanılıyor.",
-  "A saved set of the selected versions (web server, PHP, databases, caches, Node, Python, Go). Can also be applied from the tray menu.": "Seçili sürümlerin (web sunucusu, PHP, veritabanları, önbellekler, Node, Python, Go) bir kaydı. Tepsi menüsünden de uygulanabilir.",
+  "A saved set of the selected versions (web server, PHP, databases, caches, Node, Python, Go). Apply one to switch everything at once.": "Seçili sürümlerin (web sunucusu, PHP, veritabanları, önbellekler, Node, Python, Go) bir kaydı. Uygulayınca hepsi birden değişir.",
   "Actions": "İşlemler",
   "Add or improve a translation on GitHub": "GitHub'da çeviri ekleyin ya da düzeltin",
   "Additional directives": "Ek ayarlar",
