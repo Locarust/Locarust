@@ -1,2 +1,64 @@
 # Locarust
-Free, open-source local development environment for Windows, written in Rust. Runs Nginx or Apache, PHP (multiple versions, per project), MySQL, MariaDB, PostgreSQL, Redis, Memcached and Mailpit, with one-click WordPress, Laravel and Symfony projects, local HTTPS, backups and a tray app.
+
+Free, open-source local development environment for Windows, written in Rust. Runs Nginx or Apache, PHP (multiple versions, per project), MySQL, MariaDB, PostgreSQL, Redis, Memcached and Mailpit, with one-click WordPress, Laravel, Symfony, Drupal, CodeIgniter and CakePHP projects, local HTTPS, backups and a tray app.
+
+No license fee, no pop-up ads, no online activation: what Laragon, XAMPP and WAMP do, without the strings. MIT licensed.
+
+[Türkçe](README.tr.md)
+
+## Download and install
+
+Get `Locarust-x.y.z-setup.exe` from [Releases](https://github.com/slaweally/Locarust/releases/latest) and run it. No admin rights needed; the default folder is `C:\Locarust`.
+
+The installer ships **nginx**, **PHP** and **MySQL 8.4**. Everything else (Apache, other PHP versions, MariaDB, PostgreSQL, Redis, Memcached, Mailpit, Node.js, Python, Go) is a click away in the **Components** tab, downloaded from the official source and verified with SHA-256.
+
+## What it does
+
+- **Version switching:** every folder under `bin\<service>\<version>` is a version; pick one in the app or the tray menu and running services restart on it.
+- **Per-project PHP:** each project can run on its own PHP version, side by side.
+- **Automatic sites:** every folder in `www` opens at `http://<folder>.slw` (and `https://` with local HTTPS on). A `public` folder (Laravel, Symfony) becomes the document root.
+- **Quick app:** WordPress, Laravel, Symfony, Drupal, CodeIgniter and CakePHP. You pick the framework version and the PHP version; a progress bar follows the download and Composer install. The database and config file are prepared for you.
+- **Backups:** project files **and** database in one zip, plus full database backups. Restoring never overwrites an existing project or database.
+- **Crash-proof:**
+  - A crashed service restarts by itself.
+  - MySQL is never killed (the number one cause of corrupted tables); it is always shut down gracefully.
+  - Even if Locarust crashes, no orphan processes are left behind.
+  - Leftovers from a previous session are cleaned up; other programs (e.g. Laragon) are never touched.
+- **Safe hosts editing:** a backup first, then only Locarust's own tagged lines are added or removed, with a single admin prompt.
+- **Your settings survive:** nginx, Apache, php.ini and my.ini are regenerated on every start. Your own settings live in `etc\*\custom.*` files that Locarust never touches.
+- **Automatic updates:** when a new version is published on GitHub, the app offers it; one click downloads it, verifies its SHA-256 digest and installs it.
+- **Languages:** English and Turkish built in. New languages come straight from the [`lang`](lang) folder on GitHub, no new release needed.
+
+## Translations
+
+Translations live in [`lang/`](lang): one JSON file per language. Copy `en.json`, translate the values and open a pull request. Missing entries fall back to English, so a partial translation is welcome. See [lang/README.md](lang/README.md).
+
+## Folders
+
+| Folder | Contents |
+|---|---|
+| `bin` | Service versions |
+| `www` | Your projects |
+| `data` | Database files (one folder per version line) |
+| `backups` | Backup zips |
+| `etc` | Generated config and your `custom.*` files |
+| `logs` | Service logs |
+
+Uninstalling never deletes `www`, `data`, `backups` or `etc`.
+
+## Development
+
+```powershell
+cargo run                     # services run from the runtime\ folder inside the project
+cargo test                    # unit tests; also keeps lang/en.json in sync with the code
+cargo test -- --include-ignored --test-threads=1   # end-to-end tests with real nginx/PHP/MySQL
+powershell -ExecutionPolicy Bypass -File scripts\build-release.ps1   # installer
+```
+
+Put the service versions used during development under `runtime\bin` (not tracked by git).
+
+## License
+
+[MIT](LICENSE) © Ali Çömez ([slaweally](https://comez.dev))
+
+The bundled nginx (BSD-2), PHP (PHP License) and MySQL (GPLv2) are distributed under their own licenses; their source code is on their official sites.
