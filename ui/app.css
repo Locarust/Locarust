@@ -369,3 +369,9 @@ legend { padding: 0; margin-bottom: 8px; font-size: 13px; font-weight: 650; }
 .ext-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 6px 14px; padding: 10px 12px; border-top: 1px solid var(--line); }
 .ext-grid .check { font-size: 13px; }
 .ext-title { padding: 8px 12px 0; font-size: 12px; font-weight: 650; color: var(--faint); border-top: 1px solid var(--line); }
+
+/* Servis plakası düğmeleri: rakamların sağında, sessiz; üzerine gelince belirginleşir. */
+.plate { grid-template-columns: 10px 1fr auto auto; }
+.plate-actions { grid-row: 1 / span 2; grid-column: 4; display: flex; gap: 2px; margin-left: 4px; }
+.plate-actions .icon-btn { width: 26px; height: 26px; }
+.plate[data-state="off"] .plate-actions .icon-btn { color: var(--lamp); }

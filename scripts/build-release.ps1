@@ -22,7 +22,8 @@ Copy-Item target\release\locarust.exe $stage
 
 # Servis sürümleri; geliştirme/hata ayıklama dosyaları pakete girmez.
 $skip = @('*.lib', '*.pdb', '*-debug.dll', '*.ilk', '*.exp')
-foreach ($service in Get-ChildItem runtime\bin -Directory) {
+# Pakete yalnızca temel bileşenler girer; diğerleri programın Bileşenler sekmesinden indirilir.
+foreach ($service in Get-ChildItem runtime\bin -Directory | Where-Object { $_.Name -in @('nginx', 'php', 'mysql') }) {
     foreach ($ver in Get-ChildItem $service.FullName -Directory) {
         $dest = Join-Path $stage "bin\$($service.Name)\$($ver.Name)"
         robocopy $ver.FullName $dest /E /NFL /NDL /NJH /NJS /NP /XF $skip /XD include docs logs temp mysql-test | Out-Null

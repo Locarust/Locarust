@@ -823,6 +823,8 @@ struct Proc {
     make: Box<dyn Fn() -> Command + Send>,
     /// Düzgün kapatma komutu (PostgreSQL, Redis); yoksa süreç sonlandırılır.
     stop: Option<Box<dyn Fn() + Send>>,
+    /// Hazır olduğunu anlamak için beklenecek port (0 = beklenmez).
+    port: u16,
     child: Child,
     crashes: Vec<Instant>,
 }
@@ -831,7 +833,7 @@ impl Proc {
     fn spawn(name: &'static str, make: Box<dyn Fn() -> Command + Send>, job: &Job) -> Result<Proc, String> {
         let child = make().spawn().map_err(|e| format!("{name}: {e}"))?;
         job.add(&child);
-        Ok(Proc { name, make, stop: None, child, crashes: Vec::new() })
+        Ok(Proc { name, make, stop: None, port: 0, child, crashes: Vec::new() })
     }
 
     fn alive(&mut self) -> bool {
@@ -866,17 +868,20 @@ impl Proc {
 
     /// Önce düzgün kapatma komutu, 30 sn içinde kapanmazsa sonlandırma.
     fn shutdown(&mut self) {
-        if let Some(stop) = self.stop.take() {
+        // Komut geri konur: servis tek başına yeniden başlatılırsa bir sonraki kapanış da düzgün olsun.
+        let stop = self.stop.take();
+        if let Some(command) = &stop {
             if self.alive() {
-                stop();
+                command();
                 for _ in 0..300 {
                     if !self.alive() {
-                        return;
+                        break;
                     }
                     std::thread::sleep(Duration::from_millis(100));
                 }
             }
         }
+        self.stop = stop;
         kill_tree(&mut self.child);
     }
 }
@@ -914,6 +919,8 @@ pub struct Stack {
     mysql: Option<Proc>,
     /// PostgreSQL, Redis, Memcached, Mailpit.
     extras: Vec<Proc>,
+    /// Kullanıcının tek tek durdurduğu servisler: izleyici bunları yeniden başlatmaz.
+    paused: Vec<String>,
     /// Veritabanı çalışıyorsa erişim bilgisi (yedek, proje veritabanı oluşturma).
     pub db: Option<Db>,
     // Son alan: Drop'ta düzgün kapatmalardan sonra geride kalan her şeyi Windows öldürür.
@@ -1087,6 +1094,7 @@ impl Stack {
             php: Vec::new(),
             mysql,
             extras: Vec::new(),
+            paused: Vec::new(),
             db,
             job,
         };
@@ -1101,6 +1109,7 @@ impl Stack {
         for extra in crate::services::extras(home, settings)? {
             let mut proc = Proc::spawn(extra.name, extra.make, &stack.job)?;
             proc.stop = extra.stop;
+            proc.port = extra.port;
             stack.extras.push(proc);
             let proc = stack.extras.last_mut().expect("az önce eklendi");
             wait_port(proc, extra.port)?;
@@ -1120,11 +1129,12 @@ impl Stack {
     pub fn watch(&mut self) -> Result<Vec<&'static str>, String> {
         let mut revived = Vec::new();
         let job = &self.job;
+        let paused = &self.paused;
         let all = std::iter::once(&mut self.web)
             .chain(self.mysql.as_mut())
             .chain(self.php.iter_mut())
             .chain(self.extras.iter_mut());
-        for proc in all {
+        for proc in all.filter(|p| !paused.iter().any(|n| n == p.name)) {
             if proc.revive(job)? {
                 revived.push(proc.name);
             }
@@ -1143,6 +1153,57 @@ impl Stack {
             out.push((extra.name, extra.alive()));
         }
         out
+    }
+
+    /// Kullanıcının durdurduğu servisler.
+    pub fn paused(&self) -> &[String] {
+        &self.paused
+    }
+
+    /// Tek bir servisi yeniden başlatır (durdurulmuşsa başlatır); diğerleri etkilenmez.
+    /// Veritabanları önce düzgünce kapatılır.
+    pub fn restart_service(&mut self, name: &str) -> Result<(), String> {
+        let job = &self.job;
+        if name == "PHP" {
+            for proc in &mut self.php {
+                proc.respawn(job)?;
+            }
+        } else if name == self.web.name {
+            self.web.respawn(job)?;
+        } else if name == "MySQL" {
+            let db = self.db.clone().ok_or("MySQL kapalı.")?;
+            let proc = self.mysql.as_mut().ok_or("MySQL kapalı.")?;
+            mysql::stop(&mut proc.child, &db);
+            proc.respawn(job)?;
+            mysql::wait_ready(&mut proc.child, db.port)?;
+        } else {
+            let proc = self.extras.iter_mut().find(|p| p.name == name).ok_or_else(|| format!("{name} açık değil."))?;
+            proc.shutdown();
+            proc.respawn(job)?;
+            if proc.port != 0 {
+                let port = proc.port;
+                wait_port(proc, port)?;
+            }
+        }
+        self.paused.retain(|p| p != name);
+        Ok(())
+    }
+
+    /// Tek bir servisi durdurur. Web sunucusu ve PHP birbirine bağlı olduğundan tek başına durmaz.
+    pub fn stop_service(&mut self, name: &str) -> Result<(), String> {
+        if name == "MySQL" {
+            let db = self.db.clone().ok_or("MySQL kapalı.")?;
+            let proc = self.mysql.as_mut().ok_or("MySQL kapalı.")?;
+            mysql::stop(&mut proc.child, &db);
+        } else if let Some(proc) = self.extras.iter_mut().find(|p| p.name == name) {
+            proc.shutdown();
+        } else {
+            return Err("Web sunucusu ve PHP tek başına durdurulamaz; üstteki düğmeyle tümünü durdurun.".into());
+        }
+        if !self.paused.iter().any(|p| p == name) {
+            self.paused.push(name.to_string());
+        }
+        Ok(())
     }
 
     /// Yeni proje eklenince ayarı yeniler: nginx durmadan, Apache kısa bir yeniden başlatmayla.

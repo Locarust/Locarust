@@ -45,16 +45,22 @@ async function refreshServices() {
   const data = await invoke("services");
   phase = data.phase;
   const running = phase === "running";
-  const down = data.items.filter((s) => running && !s.ok).length;
+  const down = data.items.filter((s) => running && !s.ok && !s.paused).length;
+  const paused = data.items.filter((s) => running && s.paused).length;
 
   $("services").innerHTML = data.items.map((s) => {
-    const state = phase === "starting" ? "starting" : !running ? "off" : s.ok ? "on" : "down";
-    const label = { on: "çalışıyor", off: "kapalı", starting: "başlatılıyor", down: "toparlanıyor" }[state];
+    const state = phase === "starting" ? "starting" : !running || s.paused ? "off" : s.ok ? "on" : "down";
+    const label = { on: "çalışıyor", off: s.paused ? "durduruldu" : "kapalı", starting: "başlatılıyor", down: "toparlanıyor" }[state];
+    const actions = running ? `<span class="plate-actions">
+        <button class="icon-btn" type="button" data-svc="restart" data-name="${esc(s.id)}" title="${s.paused ? "Başlat" : "Yeniden başlat"}" aria-label="${esc(s.name)} ${s.paused ? "başlat" : "yeniden başlat"}">${icon(s.paused ? "power" : "refresh")}</button>
+        ${s.stoppable && !s.paused ? `<button class="icon-btn" type="button" data-svc="stop" data-name="${esc(s.id)}" title="Durdur" aria-label="${esc(s.name)} durdur">${icon("power")}</button>` : ""}
+      </span>` : "";
     return `<li class="plate" data-state="${state}">
       <span class="lamp" role="img" aria-label="${label}"></span>
       <span class="plate-name">${esc(s.name)}</span>
-      <span class="plate-role">${esc(s.role)}</span>
+      <span class="plate-role">${esc(s.role)}${s.paused ? " · durduruldu" : ""}</span>
       <span class="plate-figures"><span class="plate-version">${esc(s.version || "yok")}</span><span class="plate-port">:${esc(s.port)}</span></span>
+      ${actions}
     </li>`;
   }).join("");
 
@@ -63,6 +69,7 @@ async function refreshServices() {
   text.textContent = phase === "starting" ? "Başlatılıyor…"
     : !running ? "Servisler durdu"
     : down ? `${down} servis toparlanıyor`
+    : paused ? `Çalışıyor · ${paused} servis durduruldu`
     : "Tüm servisler çalışıyor";
 
   const master = $("master");
@@ -235,6 +242,11 @@ document.addEventListener("click", async (event) => {
     if (d.site) await invoke("open", { target: "site", name: d.site });
     else if (d.folder) await invoke("open", { target: "folder", name: d.folder });
     else if (d.open) await invoke("open", { target: d.open });
+    else if (d.svc) {
+      const verb = { restart: "yeniden başlatılıyor", stop: "durduruluyor", start: "başlatılıyor" }[d.svc];
+      await run(el, "service_action", { name: d.name, action: d.svc }, `${d.name} ${verb}…`);
+      refreshServices();
+    }
     else if (d.settings) toggleProjectSettings(el, d.settings);
     else if (d.backup) { await run(el, "backup_project", { name: d.backup }, `${d.backup} yedekleniyor…`); refreshOverview(); }
     else if (d.restore) { await run(el, "restore", { zip: d.restore }, "Geri yükleniyor…"); refreshOverview(); }

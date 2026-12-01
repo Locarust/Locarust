@@ -98,6 +98,7 @@ fn services(state: tauri::State<'_, AppState>) -> Value {
         "stopped"
     };
     let health = inner.stack.as_mut().map(Stack::health).unwrap_or_default();
+    let paused: Vec<String> = inner.stack.as_ref().map(|st| st.paused().to_vec()).unwrap_or_default();
     drop(inner);
     let ok = |name: &str| health.iter().any(|(n, alive)| *n == name && *alive);
     let pools = s.php_pools(&state.home).len();
@@ -126,6 +127,14 @@ fn services(state: tauri::State<'_, AppState>) -> Value {
             let alive = ok(if name == "MariaDB" { "MySQL" } else { name });
             items.push(json!({ "name": name, "role": role, "version": short_version(version), "port": port, "ok": alive }));
         }
+    }
+    // Her plakaya: Locarust'taki servis adı (id), kullanıcı durdurdu mu, tek başına durdurulabilir mi.
+    for item in &mut items {
+        let name = item["name"].as_str().unwrap_or_default();
+        let id = if name == "MariaDB" { "MySQL" } else { name }.to_string();
+        item["paused"] = paused.contains(&id).into();
+        item["stoppable"] = (!matches!(id.as_str(), "nginx" | "Apache" | "PHP")).into();
+        item["id"] = id.into();
     }
     let memory: u64 = win::processes_under(&state.home.join("bin")).iter().map(|(pid, _)| win::working_set(*pid)).sum();
     json!({ "phase": phase, "items": items, "memory": memory })
@@ -179,6 +188,30 @@ async fn stop(app: AppHandle) -> Res<()> {
 async fn restart(app: AppHandle) -> Res<()> {
     stop(app.clone()).await?;
     start(app).await
+}
+
+/// Tek servis: "restart" (durdurulmuşsa başlatır), "stop", "start".
+#[tauri::command]
+async fn service_action(app: AppHandle, name: String, action: String) -> Res<String> {
+    let label = name.clone();
+    let result = blocking(&app, move |state| {
+        let mut inner = state.lock();
+        let stack = inner.stack.as_mut().ok_or("Servisler çalışmıyor; önce üstteki düğmeyle başlatın.")?;
+        match action.as_str() {
+            "stop" => stack.stop_service(&name),
+            "restart" | "start" => stack.restart_service(&name),
+            _ => Err("Bilinmeyen işlem.".into()),
+        }
+        .map(|_| action)
+    })
+    .await;
+    changed(&app);
+    let action = result?;
+    Ok(match action.as_str() {
+        "stop" => format!("{label} durduruldu."),
+        "start" => format!("{label} başlatıldı."),
+        _ => format!("{label} yeniden başlatıldı."),
+    })
 }
 
 // ---------- genel görünüm ----------
@@ -933,6 +966,25 @@ fn tray_menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
             "mysql" => sub.append(&item("edit:mysql", "my.ini (özel ayarlar)")?)?,
             _ => {}
         }
+        let stack_name = match *service {
+            "nginx" => Some("nginx"),
+            "apache" => Some("Apache"),
+            "php" => Some("PHP"),
+            "mysql" => Some("MySQL"),
+            "postgresql" => Some("PostgreSQL"),
+            "redis" => Some("Redis"),
+            "memcached" => Some("Memcached"),
+            "mailpit" => Some("Mailpit"),
+            _ => None,
+        };
+        let web_active = !matches!(*service, "nginx" | "apache") || settings.web == *service;
+        if let (Some(n), true, true) = (stack_name, running && on, web_active) {
+            sub.append(&item(&format!("svc:restart:{n}"), "Yeniden başlat")?)?;
+            if !matches!(n, "nginx" | "Apache" | "PHP") {
+                sub.append(&item(&format!("svc:stop:{n}"), "Durdur (geçici)")?)?;
+                sub.append(&item(&format!("svc:start:{n}"), "Başlat")?)?;
+            }
+        }
         sub.append(&item(&format!("bin:{service}"), "Klasörü aç")?)?;
         menu.append(&sub)?;
     }
@@ -982,6 +1034,16 @@ fn on_tray_menu(app: &AppHandle, id: &str) {
                 if let Err(e) = select_version(app, service, version) {
                     notice(app, e);
                 }
+            }
+        }
+        Some(("svc", rest)) => {
+            if let Some((action, name)) = rest.split_once(':') {
+                let (app, action, name) = (app.clone(), action.to_string(), name.to_string());
+                tauri::async_runtime::spawn(async move {
+                    match service_action(app.clone(), name, action).await {
+                        Ok(msg) | Err(msg) => notice(&app, msg),
+                    }
+                });
             }
         }
         Some(("ssl", _)) => {
@@ -1149,7 +1211,7 @@ fn main() {
             busy: AtomicBool::new(false),
         })
         .invoke_handler(tauri::generate_handler![
-            services, start, stop, restart, overview, set_ssl, trust_ca, project_db, create_project_db,
+            services, service_action, start, stop, restart, overview, set_ssl, trust_ca, project_db, create_project_db,
             drop_project_db, edit_site_conf, reset_site_conf, apply_configs, edit_config, php_extensions,
             set_php_extension, components, install_component, remove_component,
             refresh_catalog, set_service, save_profile, apply_profile, delete_profile, open_terminal, set_path, save_settings, set_project_php, set_logon, create_project,

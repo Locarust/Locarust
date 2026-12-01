@@ -1,6 +1,6 @@
 # Locarust
 
-Developed with Rust, it is a fast, powerful, and universal development environment—free for life—for those who develop projects using PHP. It is fast, lightweight, easy to use, and easy to extend.
+Free, open-source local development environment for Windows, written in Rust. Runs Nginx or Apache, PHP (multiple versions, per project), MySQL, MariaDB, PostgreSQL, Redis, Memcached and Mailpit, with one-click WordPress, Laravel and Symfony projects, local HTTPS, backups and a tray app.
 
 PHP ile proje geliştirenler için Rust ile yazılmış, ömür boyu ücretsiz ve açık kaynak (MIT) yerel geliştirme ortamı. Laragon, XAMPP ve WAMP'ın yaptığı işi lisans ücreti, açılır reklam ve internet doğrulaması olmadan yapar.
 
