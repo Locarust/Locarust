@@ -163,10 +163,6 @@ function versionLabel(folder) {
   return `${names[kind.toLowerCase()] || kind} ${version}${nts}`;
 }
 
-function fillSelect(select, options, value, optional) {
-  const items = (optional ? [["", "Kapalı"]] : []).concat(options.map((v) => [v, versionLabel(v)]));
-  select.innerHTML = items.map(([v, label]) => `<option value="${esc(v)}"${v === value ? " selected" : ""}>${esc(label)}</option>`).join("");
-}
 
 async function refreshOverview() {
   overview = await invoke("overview");
@@ -180,13 +176,20 @@ async function refreshOverview() {
   $("new-db-wrap").hidden = !overview.settings.mysql;
 
   const s = overview.settings;
-  fillSelect($("s-nginx"), overview.versions.nginx, s.nginx, false);
-  fillSelect($("s-php"), overview.versions.php, s.php, false);
-  fillSelect($("s-mysql"), overview.versions.mysql, s.mysql, true);
-  $("s-port").value = s.port;
-  $("s-dbport").value = s.dbPort;
-  $("s-autostart").checked = s.autostart;
+  const form = $("settings").elements;
+  // Kullanıcı formda değişiklik yaparken arka plan yenilemesi girdiyi silmesin.
+  if (!$("settings").contains(document.activeElement)) {
+    for (const radio of form.web) radio.checked = radio.value === s.web;
+    for (const key of "port db_port pg_port redis_port memcached_port mail_port smtp_port".split(" ")) form[key].value = s[key];
+    form.autostart.checked = s.autostart;
+  }
   $("s-logon").checked = overview.runAtLogon;
+  $("s-path").checked = overview.onPath;
+  $("profiles").innerHTML = overview.profiles.length
+    ? overview.profiles.map((name) => `<li><span>${esc(name)}</span><span class="row">
+        <button class="btn" type="button" data-profile-apply="${esc(name)}">Uygula</button>
+        <button class="btn btn-quiet" type="button" data-profile-delete="${esc(name)}">Sil</button></span></li>`).join("")
+    : `<li class="hint">Henüz profil yok.</li>`;
 
   const update = $("update-btn");
   update.hidden = !overview.update;
@@ -207,6 +210,13 @@ document.addEventListener("click", async (event) => {
     else if (d.backup) { await run(el, "backup_project", { name: d.backup }, `${d.backup} yedekleniyor…`); refreshOverview(); }
     else if (d.restore) { await run(el, "restore", { zip: d.restore }, "Geri yükleniyor…"); refreshOverview(); }
     else if (d.action === "backup-dbs") { await run(el, "backup_databases", {}, "Veritabanları yedekleniyor…"); refreshOverview(); }
+    else if (d.install) { await run(el, "install_component", { id: d.id, folder: d.install }, `${d.install} indiriliyor ve doğrulanıyor…`); refreshComponents(); }
+    else if (d.use !== undefined) { await run(el, "set_service", { service: d.id, version: d.use }); say(d.use ? `${d.use} seçildi.` : "Kapatıldı.", "ok"); refreshComponents(); }
+    else if (d.remove) { await run(el, "remove_component", { id: d.id, folder: d.remove }, `${d.remove} kaldırılıyor…`); refreshComponents(); }
+    else if (d.action === "refresh-catalog") { await run(el, "refresh_catalog", {}, "Katalog indiriliyor…"); refreshComponents(); }
+    else if (d.action === "terminal") await invoke("open_terminal");
+    else if (d.profileApply) { await run(el, "apply_profile", { name: d.profileApply }); refreshOverview(); }
+    else if (d.profileDelete) { await run(el, "delete_profile", { name: d.profileDelete }); say("Profil silindi.", "ok"); refreshOverview(); }
     else if (d.action === "fix-hosts") { await run(el, "fix_hosts", {}, "Yönetici onayı bekleniyor…"); refreshOverview(); }
   } catch (e) {
     if (!$("message").textContent) say(String(e), "error");
@@ -250,10 +260,8 @@ $("new-form").addEventListener("submit", async (event) => {
 $("settings").addEventListener("submit", async (event) => {
   event.preventDefault();
   const f = event.target.elements;
-  const settings = {
-    nginx: f.nginx.value, php: f.php.value, mysql: f.mysql.value,
-    port: Number(f.port.value), dbPort: Number(f.dbPort.value), autostart: f.autostart.checked,
-  };
+  const settings = { web: f.web.value, autostart: f.autostart.checked };
+  for (const key of "port db_port pg_port redis_port memcached_port mail_port smtp_port".split(" ")) settings[key] = Number(f[key].value);
   try {
     const restart = await run(event.submitter, "save_settings", { settings });
     say("Ayarlar kaydedildi.", "ok");
@@ -273,6 +281,62 @@ $("s-logon").addEventListener("change", async (event) => {
     event.target.checked = !event.target.checked;
   }
 });
+
+$("s-path").addEventListener("change", async (event) => {
+  try {
+    event.target.checked = await invoke("set_path", { on: event.target.checked });
+    say(event.target.checked ? "Araçlar PATH'e eklendi; yeni açılan terminallerde kullanılabilir." : "Araçlar PATH'ten çıkarıldı.", "ok");
+  } catch (e) {
+    say(String(e), "error");
+    event.target.checked = !event.target.checked;
+  }
+});
+
+$("profile-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  try {
+    await run(event.submitter, "save_profile", { name: $("profile-name").value });
+    $("profile-name").value = "";
+    refreshOverview();
+  } catch { /* mesaj yazıldı */ }
+});
+
+// ---------- Bileşenler ----------
+
+const GROUPS = [["web", "Web sunucusu"], ["php", "PHP"], ["database", "Veritabanı"], ["cache", "Önbellek"], ["mail", "Posta"], ["runtime", "Çalışma ortamları"]];
+
+async function refreshComponents() {
+  const catalog = await invoke("components");
+  $("components").innerHTML = GROUPS.map(([kind, title]) => {
+    const comps = catalog.components.filter((c) => c.kind === kind);
+    if (!comps.length) return "";
+    return `<section class="comp-group"><h3>${esc(title)}</h3>${comps.map((c) => renderComponent(c, catalog.web)).join("")}</section>`;
+  }).join("");
+}
+
+function renderComponent(c, web) {
+  const selected = c.selected;
+  const isWeb = c.kind === "web";
+  const on = isWeb ? web === c.id && !!selected : !!selected;
+  const state = isWeb ? (web === c.id ? "Kullanımda" : "Bekliyor")
+    : on ? `${c.optional ? "Açık" : "Seçili"} · ${esc(versionLabel(selected))}` : c.optional ? "Kapalı" : "Kurulu değil";
+  const toggle = isWeb && web !== c.id && c.versions.some((v) => v.installed)
+    ? `<button class="btn" type="button" data-id="web" data-use="${esc(c.id)}">Web sunucusu yap</button>`
+    : c.optional && on ? `<button class="btn btn-quiet" type="button" data-id="${esc(c.id)}" data-use="">Kapat</button>` : "";
+  const rows = c.versions.map((v) => {
+    const inUse = v.folder === selected;
+    const tags = (v.default ? `<span class="badge">varsayılan</span>` : "") + (inUse ? `<span class="badge in-use">seçili</span>` : "");
+    const actions = !v.installed
+      ? `<button class="btn" type="button" data-id="${esc(c.id)}" data-install="${esc(v.folder)}">İndir</button>`
+      : inUse ? "" : `<button class="btn" type="button" data-id="${esc(c.id)}" data-use="${esc(v.folder)}">Kullan</button>
+        ${v.local ? "" : `<button class="btn btn-quiet" type="button" data-id="${esc(c.id)}" data-remove="${esc(v.folder)}">Kaldır</button>`}`;
+    return `<li><span class="comp-ver">${esc(v.version)}${tags}<small>${v.installed ? "kurulu" : ""}</small></span><span class="comp-actions">${actions}</span></li>`;
+  }).join("");
+  return `<div class="comp"><div class="comp-head"><span><span class="comp-name">${esc(c.name)}</span>
+    <span class="comp-state" data-on="${on}">${state}</span></span>${toggle}</div><ul class="comp-rows">${rows}</ul></div>`;
+}
+
+$("tab-components").addEventListener("click", () => refreshComponents().catch((e) => say(String(e), "error")));
 
 $("update-btn").addEventListener("click", (event) => {
   run(event.currentTarget, "install_update", {}, "Güncelleme indiriliyor ve doğrulanıyor…").catch(() => {});
@@ -300,7 +364,11 @@ tabs.forEach((tab, i) => {
 // ---------- Canlı güncelleme ----------
 
 listen("notice", (e) => say(e.payload, /çöktü|durduruldu|hata|başarısız/i.test(e.payload) ? "error" : "ok"));
-listen("changed", () => { refreshServices(); refreshOverview(); });
+listen("changed", () => {
+  refreshServices();
+  refreshOverview();
+  if (!$("view-components").hidden) refreshComponents();
+});
 // Tepsi menüsünden: "Seçenekler…" ayarları, "Hızlı uygulama → X" formu o şablonla açar.
 listen("navigate", (e) => {
   const { tab, quick } = e.payload;

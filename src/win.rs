@@ -148,3 +148,44 @@ pub fn stamp() -> String {
         t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute, t.wSecond
     )
 }
+
+/// HKCU\Environment içindeki değişken: (değer, kayıt türü). Değer genişletilmeden okunur (%USERPROFILE% korunur).
+pub fn user_env(name: &str) -> Option<(String, u32)> {
+    use windows_sys::Win32::System::Registry::*;
+    let (key, value) = (to_wide("Environment"), to_wide(name));
+    let mut kind = 0u32;
+    let mut size = 0u32;
+    let flags = RRF_RT_REG_SZ | RRF_RT_REG_EXPAND_SZ | RRF_NOEXPAND;
+    unsafe {
+        if RegGetValueW(HKEY_CURRENT_USER, key.as_ptr(), value.as_ptr(), flags, &mut kind, std::ptr::null_mut(), &mut size) != 0 {
+            return None;
+        }
+        let mut buf = vec![0u16; size as usize / 2 + 1];
+        if RegGetValueW(HKEY_CURRENT_USER, key.as_ptr(), value.as_ptr(), flags, &mut kind, buf.as_mut_ptr().cast(), &mut size) != 0 {
+            return None;
+        }
+        let len = buf.iter().position(|c| *c == 0).unwrap_or(buf.len());
+        Some((String::from_utf16_lossy(&buf[..len]), kind))
+    }
+}
+
+/// HKCU\Environment içine yazar ve açık programlara ortamın değiştiğini duyurur.
+pub fn set_user_env(name: &str, value: &str, kind: u32) -> Result<(), String> {
+    use windows_sys::Win32::System::Registry::*;
+    use windows_sys::Win32::UI::WindowsAndMessaging::{SendMessageTimeoutW, HWND_BROADCAST, SMTO_ABORTIFHUNG, WM_SETTINGCHANGE};
+    let kind = if kind == REG_SZ { REG_SZ } else { REG_EXPAND_SZ };
+    let (key, name_w, data) = (to_wide("Environment"), to_wide(name), to_wide(value));
+    unsafe {
+        let rc = RegSetKeyValueW(HKEY_CURRENT_USER, key.as_ptr(), name_w.as_ptr(), kind, data.as_ptr().cast(), (data.len() * 2) as u32);
+        if rc != 0 {
+            return Err(format!("PATH yazılamadı (kod {rc})."));
+        }
+        let env = to_wide("Environment");
+        SendMessageTimeoutW(HWND_BROADCAST, WM_SETTINGCHANGE, 0, env.as_ptr() as isize, SMTO_ABORTIFHUNG, 5000, std::ptr::null_mut());
+    }
+    Ok(())
+}
+
+fn to_wide(s: &str) -> Vec<u16> {
+    s.encode_utf16().chain([0]).collect()
+}

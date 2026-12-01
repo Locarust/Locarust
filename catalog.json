@@ -1,0 +1,80 @@
+{
+  "updated": "2026-12-01",
+  "components": [
+    {
+      "id": "nginx", "name": "Nginx", "kind": "web",
+      "versions": [
+        { "version": "1.30.4", "folder": "nginx-1.30.4", "default": true, "url": "https://nginx.org/download/nginx-1.30.4.zip", "sha256": "159294214d403f34f0bb4ae598801ab1f6a0d8c8da707f8f08748e294a222a01" }
+      ]
+    },
+    {
+      "id": "apache", "name": "Apache", "kind": "web",
+      "versions": [
+        { "version": "2.4.71", "folder": "httpd-2.4.71", "default": true, "url": "https://www.apachelounge.com/download/VS18/binaries/httpd-2.4.71-261112-Win64-VS18.zip", "sha256": "44961a929dff16b767b3adbcea55760a942a00239b2891dc55806be34029e1fc" }
+      ]
+    },
+    {
+      "id": "php", "name": "PHP", "kind": "php",
+      "versions": [
+        { "version": "8.5.13", "folder": "php-8.5.13-nts-Win32-vs17-x64", "default": true, "url": "https://windows.php.net/downloads/releases/php-8.5.13-nts-Win32-vs17-x64.zip", "sha256": "4ae6c72bc0ca4f6b8f3e9b107874bae0135699f3aabe6c26a1f6103d040eea97" },
+        { "version": "8.4.28", "folder": "php-8.4.28-nts-Win32-vs17-x64", "url": "https://windows.php.net/downloads/releases/php-8.4.28-nts-Win32-vs17-x64.zip", "sha256": "c1f9280588b7b6ad7b518969022f0b0175f106fab9d0639ad0e4ce7cd47ac1ed" },
+        { "version": "8.3.37", "folder": "php-8.3.37-nts-Win32-vs16-x64", "url": "https://windows.php.net/downloads/releases/php-8.3.37-nts-Win32-vs16-x64.zip", "sha256": "38808a798485e1c0938dfcce7e942131415fc6c7834f83a5a85a4c4edb5539d6" },
+        { "version": "8.2.36", "folder": "php-8.2.36-nts-Win32-vs16-x64", "url": "https://windows.php.net/downloads/releases/php-8.2.36-nts-Win32-vs16-x64.zip", "sha256": "0b541b7e9db3c55b9324f3f1f30f084a340657d1b57ca4f7a3acaca6b2e8a799" },
+        { "version": "8.1.34", "folder": "php-8.1.34-nts-Win32-vs16-x64", "url": "https://windows.php.net/downloads/releases/php-8.1.34-nts-Win32-vs16-x64.zip", "sha256": "9cfe246cb144076c16f5913a3ef88a474c3dd7e60f0f0c8bb95faf68674016cc" },
+        { "version": "7.4.33", "folder": "php-7.4.33-nts-Win32-vc15-x64", "url": "https://windows.php.net/downloads/releases/php-7.4.33-nts-Win32-vc15-x64.zip", "sha256": "14ae3250d4447c8ccfc4c45a70d90adfbcd61e728d85f0be56a7ddf8f9c8aace" }
+      ]
+    },
+    {
+      "id": "mysql", "name": "MySQL / MariaDB", "kind": "database",
+      "versions": [
+        { "version": "11.4.14", "folder": "mariadb-11.4.14-winx64", "default": true, "url": "https://downloads.mariadb.org/rest-api/mariadb/11.4.14/mariadb-11.4.14-winx64.zip", "sha256": "9d9b410eb7b65f6616f29d933d76ee90cf7af4ba179a2d437e0f09f5bf6650df" },
+        { "version": "11.8.10", "folder": "mariadb-11.8.10-winx64", "url": "https://downloads.mariadb.org/rest-api/mariadb/11.8.10/mariadb-11.8.10-winx64.zip", "sha256": "05d04b46763ea3dc9111bfc82dc061e0a158c682a73d31ba34b13f2653c88d17" },
+        { "version": "10.11.20", "folder": "mariadb-10.11.20-winx64", "url": "https://downloads.mariadb.org/rest-api/mariadb/10.11.20/mariadb-10.11.20-winx64.zip", "sha256": "aad30008fd9ce30c12366edc6414920d8596e69d7db94de50c63642a6e2982c3" }
+      ]
+    },
+    {
+      "id": "postgresql", "name": "PostgreSQL", "kind": "database",
+      "versions": [
+        { "version": "18.1", "folder": "postgresql-18.1", "default": true, "url": "https://get.enterprisedb.com/postgresql/postgresql-18.1-1-windows-x64-binaries.zip", "sha256": "b2a7302ecb78088209edd96a936ec360fc12c58ec27dc8cc4e8ce5aefb9f8d3b" }
+      ]
+    },
+    {
+      "id": "redis", "name": "Redis", "kind": "cache",
+      "versions": [
+        { "version": "8.12.0", "folder": "redis-8.12.0", "default": true, "url": "https://github.com/redis-windows/redis-windows/releases/download/8.12.0/Redis-8.12.0-Windows-x64-msys2.zip", "sha256": "867e67057399f016ca836379cfffba4f7ba6aeb410227f85c465071235f83140" }
+      ]
+    },
+    {
+      "id": "memcached", "name": "Memcached", "kind": "cache",
+      "versions": [
+        { "version": "1.6.8", "folder": "memcached-1.6.8", "default": true, "url": "https://github.com/jefyt/memcached-windows/releases/download/1.6.8_mingw_libressl/memcached-1.6.8-win64-mingw.zip", "sha256": "48ec62cef718f0d73698414b783c0e4a69821013553ca00afe0eed324eb5994b" }
+      ]
+    },
+    {
+      "id": "mailpit", "name": "Mailpit", "kind": "mail",
+      "versions": [
+        { "version": "1.34.1", "folder": "mailpit-1.34.1", "default": true, "url": "https://github.com/axllent/mailpit/releases/download/v1.34.1/mailpit-windows-amd64.zip", "sha256": "6a562cb4d37d5806fa024e0614de7513e0b132934d47bd9b249bed1ff31eced3" }
+      ]
+    },
+    {
+      "id": "nodejs", "name": "Node.js", "kind": "runtime",
+      "versions": [
+        { "version": "24.23.0", "folder": "node-v24.23.0", "default": true, "url": "https://nodejs.org/dist/v24.23.0/node-v24.23.0-win-x64.zip", "sha256": "7f8cb5585b380e593928948c25f94dedea987f5f5a8d51fbbf3b2a1511cc8772" },
+        { "version": "22.23.5", "folder": "node-v22.23.5", "url": "https://nodejs.org/dist/v22.23.5/node-v22.23.5-win-x64.zip", "sha256": "4a191082e9706866830379d577d2cc8a50c776fcd9436a8d061b063ed0d9a0e3" }
+      ]
+    },
+    {
+      "id": "python", "name": "Python", "kind": "runtime",
+      "versions": [
+        { "version": "3.14.10", "folder": "python-3.14.10", "default": true, "url": "https://www.python.org/ftp/python/3.14.10/python-3.14.10-embed-amd64.zip", "sha256": "90905e64a840557d8c1bc4f5b74db3d7ee85e3ffb217611cac1c7813acea4159" }
+      ]
+    },
+    {
+      "id": "go", "name": "Go", "kind": "runtime",
+      "versions": [
+        { "version": "1.27.4", "folder": "go1.27.4", "default": true, "url": "https://go.dev/dl/go1.27.4.windows-amd64.zip", "sha256": "178ab98950ac69ab25069307dc6ade79f3816e414cce95b4da166a115cde1e7e" },
+        { "version": "1.26.11", "folder": "go1.26.11", "url": "https://go.dev/dl/go1.26.11.windows-amd64.zip", "sha256": "71ae086f0137e665f855a811cc119152b6a783e0bbc1b906e709f46d80141eb0" }
+      ]
+    }
+  ]
+}

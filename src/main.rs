@@ -1,14 +1,15 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod backup;
+mod catalog;
 mod core;
 mod mysql;
 mod quickapp;
+mod services;
 mod update;
 mod win;
 
 use crate::core::*;
-use serde::Deserialize;
 use serde_json::{json, Value};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -99,8 +100,10 @@ fn services(state: tauri::State<'_, AppState>) -> Value {
     drop(inner);
     let ok = |name: &str| health.iter().any(|(n, alive)| *n == name && *alive);
     let pools = s.php_pools(&state.home).len();
+    let apache = s.web == "apache";
+    let (web_name, web_version) = if apache { ("Apache", &s.apache) } else { ("nginx", &s.nginx) };
     let mut items = vec![
-        json!({ "name": "nginx", "role": "Web sunucusu", "version": short_version(&s.nginx), "port": s.port.to_string(), "ok": ok("nginx") }),
+        json!({ "name": web_name, "role": "Web sunucusu", "version": short_version(web_version), "port": s.port.to_string(), "ok": ok(web_name) }),
         json!({
             "name": "PHP",
             "role": if pools > 1 { format!("{pools} sürüm × {PHP_WORKERS} işçi") } else { format!("FastCGI × {PHP_WORKERS}") },
@@ -109,8 +112,19 @@ fn services(state: tauri::State<'_, AppState>) -> Value {
             "ok": ok("PHP"),
         }),
     ];
-    if !s.mysql.is_empty() {
-        items.push(json!({ "name": "MySQL", "role": "Veritabanı", "version": short_version(&s.mysql), "port": s.db_port.to_string(), "ok": ok("MySQL") }));
+    let optional = [
+        ("MySQL", "Veritabanı", &s.mysql, s.db_port.to_string()),
+        ("PostgreSQL", "Veritabanı", &s.postgresql, s.pg_port.to_string()),
+        ("Redis", "Önbellek", &s.redis, s.redis_port.to_string()),
+        ("Memcached", "Önbellek", &s.memcached, s.memcached_port.to_string()),
+        ("Mailpit", "Posta yakalayıcı", &s.mailpit, format!("{} · smtp {}", s.mail_port, s.smtp_port)),
+    ];
+    for (name, role, version, port) in optional {
+        if !version.is_empty() {
+            let name = if name == "MySQL" && version.starts_with("mariadb") { "MariaDB" } else { name };
+            let alive = ok(if name == "MariaDB" { "MySQL" } else { name });
+            items.push(json!({ "name": name, "role": role, "version": short_version(version), "port": port, "ok": alive }));
+        }
     }
     let memory: u64 = win::processes_under(&state.home.join("bin")).iter().map(|(pid, _)| win::working_set(*pid)).sum();
     json!({ "phase": phase, "items": items, "memory": memory })
@@ -204,56 +218,227 @@ async fn overview(app: AppHandle) -> Res<Value> {
             },
             "backups": backup::list(home),
             "staleHosts": tagged.iter().any(|t| !names.contains(t)),
-            "settings": {
-                "nginx": s.nginx, "php": s.php, "mysql": s.mysql,
-                "port": s.port, "dbPort": s.db_port, "autostart": s.autostart,
-            },
+            "settings": s.to_json(),
             "versions": {
                 "nginx": versions(home, "nginx"),
                 "php": versions(home, "php"),
                 "mysql": versions(home, "mysql"),
             },
             "runAtLogon": run_at_logon(),
+            "onPath": services::on_user_path(home),
+            "profiles": s.profiles.keys().collect::<Vec<_>>(),
+            "web": s.web,
+            "mailPort": s.mail_port,
             "update": update.map(|r| json!({ "version": r.version, "page": r.page })),
         }))
     })
     .await
 }
 
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct SettingsIn {
-    nginx: String,
-    php: String,
-    mysql: String,
-    port: u16,
-    db_port: u16,
-    autostart: bool,
-}
-
-/// Kaydeder; sürüm veya port değiştiyse ve servisler çalışıyorsa true döner (yeniden başlatılmalı).
+/// Arayüzden gelen ayarları uygular: yalnızca bilinen anahtarlar, yalnızca kurulu sürümler.
+/// Sürüm veya port değiştiyse ve servisler çalışıyorsa true döner (yeniden başlatılmalı).
 #[tauri::command]
-fn save_settings(app: AppHandle, state: tauri::State<'_, AppState>, settings: SettingsIn) -> Res<bool> {
-    if settings.port == 0 || settings.db_port == 0 {
-        return Err("Port 1 ile 65535 arasında olmalı.".into());
-    }
-    let new = Settings {
-        nginx: settings.nginx,
-        php: settings.php,
-        mysql: settings.mysql,
-        port: settings.port,
-        db_port: settings.db_port,
-        autostart: settings.autostart,
-        project_php: Default::default(),
-    };
+fn save_settings(app: AppHandle, state: tauri::State<'_, AppState>, settings: Value) -> Res<bool> {
     let mut inner = state.lock();
-    let new = Settings { project_php: inner.settings.project_php.clone(), ..new };
+    let mut new = inner.settings.clone();
+    if let Some(web) = settings["web"].as_str() {
+        new.set_version("web", web.into());
+    }
+    for (service, optional) in SERVICES {
+        if let Some(v) = settings[*service].as_str() {
+            if v.is_empty() && !optional {
+                continue;
+            }
+            if !v.is_empty() && !versions(&state.home, service).iter().any(|i| i == v) {
+                return Err(format!("{v} kurulu değil."));
+            }
+            new.set_version(service, v.into());
+        }
+    }
+    for (key, _) in PORTS {
+        if let Some(p) = settings[*key].as_u64() {
+            let port = u16::try_from(p).ok().filter(|p| *p != 0).ok_or("Port 1 ile 65535 arasında olmalı.")?;
+            new.set_port(key, port);
+        }
+    }
+    if let Some(on) = settings["autostart"].as_bool() {
+        new.autostart = on;
+    }
     new.save(&state.home)?;
     let old = std::mem::replace(&mut inner.settings, new.clone());
     let needs_restart = inner.stack.is_some() && Settings { autostart: old.autostart, ..new } != old;
     drop(inner);
     let _ = refresh_tray(&app);
     Ok(needs_restart)
+}
+
+// ---------- bileşenler ----------
+
+#[tauri::command]
+fn components(state: tauri::State<'_, AppState>) -> Value {
+    let settings = state.lock().settings.clone();
+    let mut catalog = catalog::with_state(&state.home);
+    if let Some(list) = catalog["components"].as_array_mut() {
+        for c in list {
+            let id = c["id"].as_str().unwrap_or_default().to_string();
+            c["selected"] = settings.version(&id).into();
+            c["optional"] = SERVICES.iter().any(|(s, o)| *s == id && *o).into();
+        }
+    }
+    catalog["web"] = settings.web.into();
+    catalog
+}
+
+#[tauri::command]
+async fn install_component(app: AppHandle, id: String, folder: String) -> Res<String> {
+    let msg = exclusive(&app, {
+        let (id, folder) = (id.clone(), folder.clone());
+        move |state| catalog::install(&state.home, &id, &folder)
+    })
+    .await?;
+    // İlk kurulan sürüm hemen kullanılsın (kapatılabilir servisler de açılır).
+    let state = app.state::<AppState>();
+    let unset = state.lock().settings.version(&id).is_empty();
+    if unset {
+        select_version(&app, &id, &folder)?;
+    } else {
+        changed(&app);
+    }
+    Ok(msg)
+}
+
+#[tauri::command]
+async fn remove_component(app: AppHandle, id: String, folder: String) -> Res<String> {
+    {
+        let state = app.state::<AppState>();
+        let inner = state.lock();
+        let s = &inner.settings;
+        if s.version(&id) == folder || (id == "php" && s.project_php.values().any(|v| *v == folder)) {
+            return Err(format!("{folder} kullanımda; önce başka bir sürüm seçin."));
+        }
+    }
+    let msg = exclusive(&app, move |state| catalog::remove(&state.home, &id, &folder)).await?;
+    changed(&app);
+    Ok(msg)
+}
+
+#[tauri::command]
+async fn refresh_catalog(app: AppHandle) -> Res<String> {
+    let msg = blocking(&app, |state| catalog::refresh(&state.home)).await?;
+    changed(&app);
+    Ok(msg)
+}
+
+/// Bir servisin sürümünü seçer ("" = kapalı) veya web sunucusunu değiştirir ("web" -> nginx/apache).
+/// Kaydeder; servisler çalışıyorsa yeni seçimle yeniden başlatır.
+fn select_version(app: &AppHandle, service: &str, version: &str) -> Res<()> {
+    let state = app.state::<AppState>();
+    let running = {
+        let mut inner = state.lock();
+        let mut s = inner.settings.clone();
+        let known = service == "web" || SERVICES.iter().any(|(id, optional)| *id == service && (*optional || !version.is_empty()));
+        if !known || (service != "web" && !version.is_empty() && !versions(&state.home, service).iter().any(|v| v == version)) {
+            return Err(format!("{version} kurulu değil."));
+        }
+        s.set_version(service, version.into());
+        s.save(&state.home)?;
+        let _ = services::write_shims(&state.home, &s);
+        let differs = s != inner.settings;
+        inner.settings = s;
+        inner.stack.is_some() && differs && !matches!(service, "nodejs" | "python" | "go")
+    };
+    changed(app);
+    if running {
+        let app = app.clone();
+        tauri::async_runtime::spawn(async move {
+            notice(&app, "Yeni seçimle yeniden başlatılıyor…");
+            match restart(app.clone()).await {
+                Ok(()) => notice(&app, "Servisler yeni seçimle çalışıyor."),
+                Err(e) => notice(&app, e),
+            }
+        });
+    }
+    Ok(())
+}
+
+#[tauri::command]
+fn set_service(app: AppHandle, service: String, version: String) -> Res<()> {
+    select_version(&app, &service, &version)
+}
+
+// ---------- profiller ----------
+
+#[tauri::command]
+fn save_profile(app: AppHandle, state: tauri::State<'_, AppState>, name: String) -> Res<String> {
+    let name = name.trim().to_string();
+    if name.is_empty() || name.chars().count() > 40 {
+        return Err("Profil adı 1-40 karakter olmalı.".into());
+    }
+    let mut inner = state.lock();
+    let mut s = inner.settings.clone();
+    s.profiles.insert(name.clone(), s.snapshot());
+    s.save(&state.home)?;
+    inner.settings = s;
+    drop(inner);
+    changed(&app);
+    Ok(format!("{name} profili kaydedildi."))
+}
+
+#[tauri::command]
+fn apply_profile(app: AppHandle, name: String) -> Res<String> {
+    let state = app.state::<AppState>();
+    let (running, skipped) = {
+        let mut inner = state.lock();
+        let mut s = inner.settings.clone();
+        let skipped = s.apply_profile(&state.home, &name)?;
+        s.save(&state.home)?;
+        let _ = services::write_shims(&state.home, &s);
+        let differs = s != inner.settings;
+        inner.settings = s;
+        (inner.stack.is_some() && differs, skipped)
+    };
+    changed(&app);
+    if running {
+        let app = app.clone();
+        tauri::async_runtime::spawn(async move {
+            if let Err(e) = restart(app.clone()).await {
+                notice(&app, e);
+            }
+        });
+    }
+    Ok(match skipped.is_empty() {
+        true => format!("{name} profili uygulandı."),
+        false => format!("{name} uygulandı; kurulu olmadığı için atlananlar: {}", skipped.join(", ")),
+    })
+}
+
+#[tauri::command]
+fn delete_profile(app: AppHandle, state: tauri::State<'_, AppState>, name: String) -> Res<()> {
+    let mut inner = state.lock();
+    let mut s = inner.settings.clone();
+    s.profiles.remove(&name);
+    s.save(&state.home)?;
+    inner.settings = s;
+    drop(inner);
+    changed(&app);
+    Ok(())
+}
+
+// ---------- terminal ve PATH ----------
+
+#[tauri::command]
+fn open_terminal(state: tauri::State<'_, AppState>) -> Res<()> {
+    let settings = state.lock().settings.clone();
+    services::write_shims(&state.home, &settings)?;
+    services::open_terminal(&state.home)
+}
+
+#[tauri::command]
+fn set_path(state: tauri::State<'_, AppState>, on: bool) -> Res<bool> {
+    let settings = state.lock().settings.clone();
+    services::write_shims(&state.home, &settings)?;
+    services::set_user_path(&state.home, on)?;
+    Ok(services::on_user_path(&state.home))
 }
 
 /// Projenin PHP sürümünü değiştirir; boş = varsayılan. Servisler çalışıyorsa yeniden başlatılmalı (true).
@@ -295,7 +480,7 @@ async fn create_project(app: AppHandle, name: String, with_db: bool) -> Res<Stri
             return Err("Veritabanlı proje için önce servisleri başlatın.".into());
         }
         create_php_project(&state.home, &name, &settings, with_db)?;
-        if let Some(stack) = &state.lock().stack {
+        if let Some(stack) = state.lock().stack.as_mut() {
             stack.reload()?;
         }
         if let (true, Some(db)) = (with_db, db) {
@@ -314,7 +499,7 @@ async fn quick_app(app: AppHandle, template: String, name: String) -> Res<String
     exclusive(&app, move |state| {
         let (settings, db) = (state.lock().settings.clone(), state.db());
         let msg = quickapp::create(&state.home, &template, &name, &settings, db.as_ref())?;
-        if let Some(stack) = &state.lock().stack {
+        if let Some(stack) = state.lock().stack.as_mut() {
             stack.reload()?;
         }
         sync_hosts(&state.home)?;
@@ -358,7 +543,7 @@ async fn restore(app: AppHandle, zip: String) -> Res<String> {
     exclusive(&app, move |state| {
         let msg = backup::restore(&state.home, &zip, state.db().as_ref())?;
         // Geri yüklenen proje hemen siteye dönüşsün.
-        if let Some(stack) = &state.lock().stack {
+        if let Some(stack) = state.lock().stack.as_mut() {
             stack.reload()?;
         }
         Ok(msg)
@@ -390,6 +575,7 @@ fn open(state: tauri::State<'_, AppState>, target: String, name: Option<String>)
         ("backups", _) => folder(backup::backups_dir(home)),
         ("folder", Some(n)) if valid_name(&n) => home.join("www").join(n).into_os_string(),
         ("site", Some(n)) if valid_name(&n) => state.lock().settings.url(&n).into(),
+        ("mailpit", _) => format!("http://127.0.0.1:{}/", state.lock().settings.mail_port).into(),
         ("release", _) => {
             let page = state.lock().update.as_ref().map(|r| r.page.clone());
             page.ok_or("Güncelleme bilgisi yok.")?.into()
@@ -486,24 +672,57 @@ fn tray_menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
     menu.append(&tools)?;
     menu.append(&PredefinedMenuItem::separator(app)?)?;
 
-    for (service, label, current, optional) in [
-        ("nginx", "Nginx", &settings.nginx, false),
-        ("php", "PHP", &settings.php, false),
-        ("mysql", "MySQL", &settings.mysql, true),
-    ] {
-        let sub = Submenu::new(app, label, true)?;
+    let labels = [
+        ("nginx", "Nginx"), ("apache", "Apache"), ("mysql", "MySQL / MariaDB"), ("postgresql", "PostgreSQL"),
+        ("mailpit", "Mailpit"), ("go", "Go"), ("nodejs", "Node.js"), ("php", "PHP"), ("python", "Python"),
+        ("memcached", "Memcached"), ("redis", "Redis"),
+    ];
+    for (i, (service, label)) in labels.iter().enumerate() {
+        if matches!(i, 4 | 5 | 9) {
+            menu.append(&PredefinedMenuItem::separator(app)?)?;
+        }
+        let optional = SERVICES.iter().any(|(s, o)| s == service && *o);
+        let current = settings.version(service);
+        let installed = versions(home, service);
+        let on = match *service {
+            "nginx" | "apache" => settings.web == *service,
+            _ => !current.is_empty(),
+        };
+        let sub = Submenu::new(app, *label, true)?;
+        if matches!(*service, "nginx" | "apache") {
+            sub.append(&CheckMenuItem::with_id(app, format!("ver:web:{service}"), "Web sunucusu olarak kullan", !installed.is_empty(), on, None::<&str>)?)?;
+            sub.append(&PredefinedMenuItem::separator(app)?)?;
+        }
         if optional {
             sub.append(&CheckMenuItem::with_id(app, format!("ver:{service}:"), "Kapalı", true, current.is_empty(), None::<&str>)?)?;
         }
-        for v in versions(home, service) {
-            let checked = &v == current;
-            sub.append(&CheckMenuItem::with_id(app, format!("ver:{service}:{v}"), &v, true, checked, None::<&str>)?)?;
+        for v in &installed {
+            sub.append(&CheckMenuItem::with_id(app, format!("ver:{service}:{v}"), v, true, v == current, None::<&str>)?)?;
         }
+        if installed.is_empty() {
+            sub.append(&item("options:components", "Kurulu değil — İndir…")?)?;
+        }
+        if *service == "mailpit" && on {
+            sub.append(&PredefinedMenuItem::separator(app)?)?;
+            sub.append(&item("open:mailpit", "Gelen kutusunu aç")?)?;
+        }
+        // Çalışırken seçili olanın işareti görünür kalır; menü başlığına durum eklenmez.
+        let _ = on;
         menu.append(&sub)?;
     }
     menu.append(&PredefinedMenuItem::separator(app)?)?;
     menu.append(&item("toggle", if running { "Hepsini durdur" } else { "Hepsini başlat" })?)?;
     menu.append(&PredefinedMenuItem::separator(app)?)?;
+    let profiles = Submenu::new(app, "Profil", true)?;
+    for name in settings.profiles.keys() {
+        profiles.append(&item(&format!("profile:{name}"), name)?)?;
+    }
+    if !settings.profiles.is_empty() {
+        profiles.append(&PredefinedMenuItem::separator(app)?)?;
+    }
+    profiles.append(&item("options:settings", "Profilleri yönet…")?)?;
+    menu.append(&profiles)?;
+    menu.append(&item("terminal", "Terminal")?)?;
     menu.append(&item("options", "Seçenekler…")?)?;
     menu.append(&item("quit", "Çıkış")?)?;
     Ok(menu)
@@ -514,35 +733,6 @@ fn refresh_tray(app: &AppHandle) -> tauri::Result<()> {
         tray.set_menu(Some(tray_menu(app)?))?;
     }
     Ok(())
-}
-
-/// Tepsiden sürüm seçimi: kaydeder, servisler çalışıyorsa yeni sürümle yeniden başlatır.
-fn switch_version(app: &AppHandle, service: &str, version: &str) {
-    let state = app.state::<AppState>();
-    let running = {
-        let mut inner = state.lock();
-        let mut s = inner.settings.clone();
-        match service {
-            "nginx" => s.nginx = version.into(),
-            "php" => s.php = version.into(),
-            _ => s.mysql = version.into(),
-        }
-        if let Err(e) = s.save(&state.home) {
-            notice(app, e);
-            return;
-        }
-        inner.settings = s;
-        inner.stack.is_some()
-    };
-    changed(app);
-    if running {
-        let app = app.clone();
-        tauri::async_runtime::spawn(async move {
-            if let Err(e) = restart(app.clone()).await {
-                notice(&app, e);
-            }
-        });
-    }
 }
 
 fn on_tray_menu(app: &AppHandle, id: &str) {
@@ -560,8 +750,17 @@ fn on_tray_menu(app: &AppHandle, id: &str) {
         }
         Some(("ver", rest)) => {
             if let Some((service, version)) = rest.split_once(':') {
-                switch_version(app, service, version);
+                if let Err(e) = select_version(app, service, version) {
+                    notice(app, e);
+                }
             }
+        }
+        Some(("profile", name)) => match apply_profile(app.clone(), name.into()) {
+            Ok(msg) | Err(msg) => notice(app, msg),
+        },
+        Some(("options", tab)) => {
+            show_window(app);
+            let _ = app.emit("navigate", json!({ "tab": tab }));
         }
         Some(("tool", "hosts")) => {
             let app = app.clone();
@@ -574,6 +773,11 @@ fn on_tray_menu(app: &AppHandle, id: &str) {
         _ => match id {
             "show" => show_window(app),
             "toggle" => toggle_services(app),
+            "terminal" => {
+                if let Err(e) = open_terminal(app.state::<AppState>()) {
+                    notice(app, e);
+                }
+            }
             "options" => {
                 show_window(app);
                 let _ = app.emit("navigate", json!({ "tab": "settings" }));
@@ -647,7 +851,8 @@ fn main() {
             busy: AtomicBool::new(false),
         })
         .invoke_handler(tauri::generate_handler![
-            services, start, stop, restart, overview, save_settings, set_project_php, set_logon, create_project,
+            services, start, stop, restart, overview, components, install_component, remove_component,
+            refresh_catalog, set_service, save_profile, apply_profile, delete_profile, open_terminal, set_path, save_settings, set_project_php, set_logon, create_project,
             quick_app, templates, backup_project, backup_databases, restore, fix_hosts, open, check_update, install_update
         ])
         .on_window_event(|window, event| {

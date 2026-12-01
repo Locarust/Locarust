@@ -35,6 +35,7 @@
 <nav class="tabs" role="tablist" aria-label="Bölümler">
   <button role="tab" id="tab-overview" aria-controls="view-overview" aria-selected="true">Genel bakış</button>
   <button role="tab" id="tab-backups" aria-controls="view-backups" aria-selected="false" tabindex="-1">Yedekler</button>
+  <button role="tab" id="tab-components" aria-controls="view-components" aria-selected="false" tabindex="-1">Bileşenler</button>
   <button role="tab" id="tab-settings" aria-controls="view-settings" aria-selected="false" tabindex="-1">Ayarlar</button>
 </nav>
 
@@ -97,22 +98,39 @@
     <ul id="backups" class="backup-list"></ul>
   </section>
 
+  <section id="view-components" class="view" role="tabpanel" aria-labelledby="tab-components" hidden>
+    <div class="section-head">
+      <h2>Bileşenler</h2>
+      <button class="btn btn-quiet" type="button" data-action="refresh-catalog"><svg class="icon"><use href="#i-refresh"/></svg>Kataloğu yenile</button>
+    </div>
+    <p class="lead">Her bileşenin en kararlı sürümü varsayılan olarak işaretli. İndirilen her dosya resmi kaynağından alınır ve SHA-256 özetiyle doğrulanır.</p>
+    <div id="components" class="components"></div>
+  </section>
+
   <section id="view-settings" class="view" role="tabpanel" aria-labelledby="tab-settings" hidden>
     <form id="settings" class="settings">
       <fieldset>
-        <legend>Sürümler</legend>
-        <label><span>Web sunucusu</span><select name="nginx" id="s-nginx"></select></label>
-        <label><span>PHP</span><select name="php" id="s-php"></select></label>
-        <label><span>Veritabanı</span><select name="mysql" id="s-mysql"></select></label>
+        <legend>Web sunucusu</legend>
+        <div class="segmented" role="radiogroup" aria-label="Web sunucusu">
+          <label><input type="radio" name="web" value="nginx"> Nginx</label>
+          <label><input type="radio" name="web" value="apache"> Apache <span class="hint">(.htaccess)</span></label>
+        </div>
       </fieldset>
       <fieldset>
         <legend>Portlar</legend>
-        <label><span>Web</span><input name="port" id="s-port" type="number" min="1" max="65535" required></label>
-        <label><span>Veritabanı</span><input name="dbPort" id="s-dbport" type="number" min="1" max="65535" required></label>
+        <div class="ports">
+          <label><span>Web</span><input name="port" type="number" min="1" max="65535" required></label>
+          <label><span>MySQL / MariaDB</span><input name="db_port" type="number" min="1" max="65535" required></label>
+          <label><span>PostgreSQL</span><input name="pg_port" type="number" min="1" max="65535" required></label>
+          <label><span>Redis</span><input name="redis_port" type="number" min="1" max="65535" required></label>
+          <label><span>Memcached</span><input name="memcached_port" type="number" min="1" max="65535" required></label>
+          <label><span>Mailpit arayüzü</span><input name="mail_port" type="number" min="1" max="65535" required></label>
+          <label><span>Mailpit SMTP</span><input name="smtp_port" type="number" min="1" max="65535" required></label>
+        </div>
       </fieldset>
       <fieldset>
         <legend>Başlangıç</legend>
-        <label class="check"><input name="autostart" id="s-autostart" type="checkbox"> Locarust açılınca servisleri başlat</label>
+        <label class="check"><input name="autostart" type="checkbox"> Locarust açılınca servisleri başlat</label>
         <label class="check"><input id="s-logon" type="checkbox"> Windows açılınca Locarust'ı tepside başlat</label>
       </fieldset>
       <div class="row">
@@ -120,7 +138,26 @@
         <span class="hint">Servisler çalışıyorsa yeni ayarlarla yeniden başlatılır.</span>
       </div>
     </form>
-    <div class="folders">
+
+    <div class="settings-block">
+      <h2>Komut satırı</h2>
+      <label class="check"><input id="s-path" type="checkbox"> php, composer, node, npm, python, go, mysql ve psql'i her terminalde kullan (kullanıcı PATH'i)</label>
+      <p class="hint">Seçili sürümlere giden kısayollar PATH'e bir kez eklenir; sürüm değiştirince oturumu kapatmanız gerekmez.</p>
+      <div class="row"><button class="btn" type="button" data-action="terminal">Terminal aç</button></div>
+    </div>
+
+    <div class="settings-block">
+      <h2>Profiller</h2>
+      <p class="hint">Seçili sürümlerin (web sunucusu, PHP, veritabanları, önbellekler, Node, Python, Go) bir kaydı. Tepsi menüsünden de uygulanabilir.</p>
+      <ul id="profiles" class="profile-list"></ul>
+      <form id="profile-form" class="row">
+        <label class="sr-only" for="profile-name">Profil adı</label>
+        <input id="profile-name" maxlength="40" placeholder="ör. Eski müşteri (PHP 7.4)" required>
+        <button class="btn" type="submit">Şu anki sürümleri kaydet</button>
+      </form>
+    </div>
+
+    <div class="settings-block">
       <h2>Klasörler</h2>
       <div class="row">
         <button class="btn btn-quiet" type="button" data-open="www"><svg class="icon"><use href="#i-folder"/></svg>www</button>

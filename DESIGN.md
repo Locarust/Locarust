@@ -6,7 +6,7 @@ source: ui/app.css
 
 # Locarust design system
 
-**World: machine nameplate.** The window reads like the spec plate riveted to a machine. A committed rust-orange band (the logo's gear) carries the brand and the master switch; every service is a white plate with stamped figures. Light theme on a milk-white ground (`#fafafa`), pinned by the user.
+**World: machine nameplate.** The window reads like the spec plate riveted to a machine. A dark slate band (the logo's L, `--band` #2b343b) with a 3px rust rule carries the brand and the master switch, so the orange logo stays visible (user request); every service is a white plate with stamped figures. Light theme on a milk-white ground (`#fafafa`), pinned by the user.
 
 ## Tokens (ui/app.css `:root`)
 
@@ -29,7 +29,8 @@ Type: one family, `Segoe UI Variable Text` / `Segoe UI`. 14px base. Headings 13p
 
 ## Components
 
-- **Band**: rust field, logo 34×32, name and live state line, optional update button (outlined), master switch (light plate when stopped → "Başlat", dark rust when running → "Durdur").
+- **Band**: slate field with rust bottom rule, logo 34×32, name and live state line, optional update button (outlined), master switch (rust "Başlat" when stopped, outlined "Durdur" when running).
+- **Components tab**: groups (web, PHP, databases, caches, mail, runtimes); each component a bordered block with head (name, state) and version rows (varsayılan/seçili badges; İndir / Kullan / Kaldır).
 - **Service plate**: full border, inset top highlight, leading 10px square lamp (hollow = off, rust = on, blinking amber = starting, amber = recovering), name + role on the left, version + port stamped right-aligned. Never a one-sided colour bar.
 - **Facts grid**: 2×2 hairline grid for disk and memory; label above value. Not hero metrics.
 - **Projects table**: name + address (amber when the hosts entry is missing), stack as an outlined pill, PHP, size, four icon buttons (open site, folder, back up, settings). Settings open an inline row under the project (per-project PHP). The PHP column hides below 720px.
@@ -41,7 +42,7 @@ Type: one family, `Segoe UI Variable Text` / `Segoe UI`. 14px base. Headings 13p
 
 ## Rules
 
-- Rust orange is the brand: band, primary action, lamps, selection. State colours sit on top only where they carry meaning.
+- Rust orange is the brand: band rule, primary action, lamps, selection. State colours sit on top only where they carry meaning.
 - Motion only for state (150–250ms ease-out, lamp blink while starting); honours `prefers-reduced-motion`.
 - Selection, caret, scrollbars and focus rings are themed from the palette.
 - Must hold at the 640×480 minimum window.
