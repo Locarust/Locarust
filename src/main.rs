@@ -1044,6 +1044,9 @@ fn open(state: tauri::State<'_, AppState>, target: String, name: Option<String>)
         ("author", _) => AUTHOR_URL.into(),
         ("sponsor", _) => SPONSOR_URL.into(),
         ("github", _) => GITHUB_URL.into(),
+        ("guide", _) => format!("{GITHUB_URL}/blob/main/docs/GUIDE.md").into(),
+        ("community", _) => format!("{GITHUB_URL}/discussions").into(),
+        ("issues", _) => format!("{GITHUB_URL}/issues/new").into(),
         ("translate", _) => format!("{GITHUB_URL}/tree/main/lang").into(),
         _ => return Err(t!("Unknown target.")),
     };
