@@ -3,14 +3,14 @@
 //! "Refresh catalog" saves the GitHub copy to etc/catalog.json, which then wins.
 
 use crate::core::{io, marker, versions, write};
-use crate::update::{curl, sha256_of, system32};
+use crate::update::{curl, system32};
 use serde_json::Value;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
 const EMBEDDED: &str = include_str!("../catalog.json");
-const REMOTE: &str = "https://raw.githubusercontent.com/slaweally/Locarust/main/catalog.json";
+const REMOTE: &str = "https://raw.githubusercontent.com/Megabre/Locarust/main/catalog.json";
 
 fn valid(catalog: &Value) -> bool {
     catalog["components"].as_array().is_some_and(|c| !c.is_empty())
@@ -106,19 +106,12 @@ pub fn install(home: &Path, id: &str, folder: &str) -> Result<String, String> {
     let url = item["url"].as_str().ok_or_else(|| t!("The catalog has no address for it."))?;
     let sha = item["sha256"].as_str().filter(|s| s.len() == 64).ok_or_else(|| t!("The catalog has no SHA-256 for it; not installed, for safety."))?;
 
+    // Kept in cache/ and checked against the catalog, so reinstalling never downloads twice.
+    let zip = crate::cache::fetch(home, url, &format!("{id}-{}", crate::cache::file_name(url)), Some(sha), folder, &|_, _| {})?;
     let work = home.join("temp").join(format!("install-{id}-{folder}"));
     let _ = fs::remove_dir_all(&work);
     io(fs::create_dir_all(&work), &work)?;
     let result = (|| {
-        let zip = work.join("package.zip");
-        // Apache Lounge may reject clients that are not browsers.
-        let out = curl().args(["--user-agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Locarust"]).arg("--output").arg(&zip).arg(url).output().map_err(|e| format!("curl: {e}"))?;
-        if !out.status.success() {
-            return Err(t!("Could not download {url}: {error}", url = url, error = String::from_utf8_lossy(&out.stderr).trim()));
-        }
-        if sha256_of(&zip)? != sha.to_lowercase() {
-            return Err(t!("The downloaded file does not match the catalog's checksum; not installed."));
-        }
         let unpacked = work.join("unpacked");
         io(fs::create_dir_all(&unpacked), &unpacked)?;
         let tar = Command::new(system32("tar.exe")).arg("-x").arg("-f").arg(&zip).arg("-C").arg(&unpacked).output().map_err(|e| format!("tar.exe: {e}"))?;

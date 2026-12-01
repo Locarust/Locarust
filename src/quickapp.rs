@@ -7,10 +7,9 @@ use crate::mysql::{db_name, Db};
 use crate::update::{curl, sha256_of, system32};
 use serde_json::Value;
 use std::fs;
-use std::io::{BufRead, BufReader, Read, Write};
+use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::time::Duration;
 
 pub struct Template {
     pub id: &'static str,
@@ -46,8 +45,8 @@ pub struct Request {
     pub with_db: bool,
 }
 
-/// Progress report: (percent when known, what is happening).
-pub type Progress<'a> = &'a dyn Fn(Option<u64>, String);
+pub use crate::cache::Progress;
+use crate::cache::download;
 
 fn fetch_text(url: &str) -> Result<String, String> {
     let out = curl().arg(url).output().map_err(|e| format!("curl: {e}"))?;
@@ -93,34 +92,6 @@ pub fn versions(id: &str) -> Result<Vec<(String, String)>, String> {
     Ok(out)
 }
 
-fn content_length(url: &str) -> Option<u64> {
-    let out = curl().args(["--head"]).arg(url).output().ok()?;
-    String::from_utf8_lossy(&out.stdout)
-        .lines()
-        .filter_map(|l| l.split_once(':').filter(|(k, _)| k.eq_ignore_ascii_case("content-length")))
-        .filter_map(|(_, v)| v.trim().parse().ok())
-        .last()
-}
-
-/// Downloads while reporting the size so far (and the percentage when the server tells the size).
-fn download(url: &str, out: &Path, label: &str, progress: Progress) -> Result<(), String> {
-    let total = content_length(url).filter(|t| *t > 0);
-    let mut child = curl().arg("--output").arg(out).arg(url).stderr(Stdio::piped()).spawn().map_err(|e| format!("curl: {e}"))?;
-    loop {
-        if let Some(status) = child.try_wait().map_err(|e| e.to_string())? {
-            if status.success() {
-                return Ok(());
-            }
-            let mut err = String::new();
-            let _ = child.stderr.take().map(|mut s| s.read_to_string(&mut err));
-            return Err(t!("Could not download {url}: {error}", url = url, error = err.trim()));
-        }
-        let got = fs::metadata(out).map(|m| m.len()).unwrap_or(0);
-        let mb = format!("{:.1}", got as f64 / 1_048_576.0);
-        progress(total.map(|t| (got * 100 / t).min(100)), t!("Downloading {name}… {size} MB", name = label, size = mb));
-        std::thread::sleep(Duration::from_millis(300));
-    }
-}
 
 /// bin/composer/composer.phar; downloaded if missing and checked against getcomposer.org's published hash.
 fn composer(home: &Path, progress: Progress) -> Result<PathBuf, String> {
@@ -144,21 +115,21 @@ fn composer(home: &Path, progress: Progress) -> Result<PathBuf, String> {
 
 /// Command-line php.exe of the chosen version with the php.ini Locarust generates (extensions on).
 /// PHPRC hands the same ini to PHP processes Composer starts itself (Symfony Flex, artisan...).
-fn php_cli(home: &Path, settings: &Settings, php: &str) -> Result<Command, String> {
+pub(crate) fn php_cli(home: &Path, settings: &Settings, php: &str) -> Result<Command, String> {
     let dir = home.join("bin/php").join(php);
     let ini = php_ini(home, &dir, php, settings)?;
     let mut cmd = service(&dir.join("php.exe"));
     cmd.arg("-c").arg(&ini);
     cmd.env("PHPRC", &ini)
         .env("COMPOSER_HOME", home.join("etc/composer"))
-        .env("COMPOSER_CACHE_DIR", home.join("temp/composer-cache"))
+        .env("COMPOSER_CACHE_DIR", crate::cache::dir(home).join("composer"))
         .env("COMPOSER_NO_INTERACTION", "1");
     Ok(cmd)
 }
 
 /// Runs a command, logs everything to logs/quickapp.log and reports each output line.
 /// Composer's "Package operations: N installs" plus its "- Installing" lines give a real percentage.
-fn run(home: &Path, mut cmd: Command, what: &str, progress: Progress) -> Result<(), String> {
+pub(crate) fn run(home: &Path, mut cmd: Command, what: &str, progress: Progress) -> Result<(), String> {
     let log_path = home.join("logs/quickapp.log");
     io(fs::create_dir_all(home.join("logs")), &log_path)?;
     let mut log = io(fs::OpenOptions::new().create(true).append(true).open(&log_path), &log_path)?;
@@ -213,28 +184,32 @@ fn install_wordpress(home: &Path, dir: &Path, req: &Request, settings: &Settings
     let work = home.join("temp").join(format!("wp-{}", req.name));
     let _ = fs::remove_dir_all(&work);
     io(fs::create_dir_all(&work), &work)?;
-    let zip = work.join("wordpress.zip");
-    let url = match req.version.as_str() {
-        "" => "https://wordpress.org/latest.zip".to_string(),
-        v => format!("https://wordpress.org/wordpress-{v}.zip"),
+    // "Latest" is resolved to a number so the cached zip is reused for the next site.
+    let version = match req.version.as_str() {
+        "" => versions("wordpress")?.first().map(|(v, _)| v.clone()).ok_or_else(|| t!("Invalid version."))?,
+        v => v.to_string(),
     };
-    download(&url, &zip, "WordPress", progress)?;
+    let name = format!("wordpress-{version}.zip");
+    let zip = crate::cache::fetch(home, &format!("https://wordpress.org/{name}"), &name, None, "WordPress", progress)?;
     progress(None, t!("Unpacking…"));
     let mut tar = Command::new(system32("tar.exe"));
     tar.arg("-x").arg("-f").arg(&zip).arg("-C").arg(&work);
     run(home, tar, "tar", progress)?;
     io(fs::rename(work.join("wordpress"), dir), dir)?;
     let _ = fs::remove_dir_all(&work);
+    wp_config(dir, &req.name, settings.db_port)
+}
 
-    // wp-config.php: the database plus unique security keys from the official API.
+/// wp-config.php: the project's database plus unique security keys from the official API.
+pub(crate) fn wp_config(dir: &Path, project: &str, db_port: u16) -> Result<(), String> {
     let sample = io(fs::read_to_string(dir.join("wp-config-sample.php")), dir)?;
     let salts = fetch_text("https://api.wordpress.org/secret-key/1.1/salt/")?;
     let keys: Vec<&str> = salts.lines().filter_map(|l| l.split('\'').nth(3)).collect();
     let mut config = sample
-        .replace("database_name_here", &db_name(&req.name))
+        .replace("database_name_here", &db_name(project))
         .replace("username_here", "root")
         .replace("'password_here'", "''")
-        .replace("'localhost'", &format!("'127.0.0.1:{}'", settings.db_port));
+        .replace("'localhost'", &format!("'127.0.0.1:{db_port}'"));
     for key in keys {
         config = config.replacen("put your unique phrase here", &key.replace('\'', ""), 1);
     }

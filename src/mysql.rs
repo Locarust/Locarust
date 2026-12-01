@@ -40,7 +40,7 @@ pub fn data_dir(home: &Path, version: &str) -> PathBuf {
 }
 
 /// Regenerated on every start; the user's settings go to etc/mysql/custom.ini and are kept.
-fn my_ini(home: &Path, dir: &Path, data: &Path, port: u16) -> Result<PathBuf, String> {
+fn my_ini(home: &Path, dir: &Path, data: &Path, port: u16, basics: &str) -> Result<PathBuf, String> {
     let custom = home.join("etc/mysql/custom.ini");
     if !custom.exists() {
         write(&custom, "# Your own MySQL/MariaDB settings go here; Locarust never touches this file.\n[mysqld]\n")?;
@@ -58,7 +58,7 @@ fn my_ini(home: &Path, dir: &Path, data: &Path, port: u16) -> Result<PathBuf, St
              log-error=\"{}\"\n\
              tmpdir=\"{}\"\n\
              character-set-server=utf8mb4\n\
-             max_allowed_packet=256M\n\
+             {basics}\
              # Options some versions lack use the loose- prefix, otherwise the server would not start.\n\
              loose-mysqlx=OFF\n\
              loose-innodb_flush_log_at_trx_commit=2\n\
@@ -106,9 +106,9 @@ fn initialize(dir: &Path, ini: &Path, data: &Path) -> Result<(), String> {
 }
 
 /// Writes the config, runs the first setup if needed; returns the my.ini path.
-pub fn prepare(home: &Path, dir: &Path, version: &str, port: u16) -> Result<PathBuf, String> {
+pub fn prepare(home: &Path, dir: &Path, version: &str, port: u16, basics: &str) -> Result<PathBuf, String> {
     let data = data_dir(home, version);
-    let ini = my_ini(home, dir, &data, port)?;
+    let ini = my_ini(home, dir, &data, port, basics)?;
     initialize(dir, &ini, &data)?;
     Ok(ini)
 }

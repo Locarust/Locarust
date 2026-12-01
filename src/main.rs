@@ -2,7 +2,9 @@
 
 #[macro_use]
 mod i18n;
+mod apps;
 mod backup;
+mod cache;
 mod catalog;
 mod core;
 mod mysql;
@@ -14,18 +16,20 @@ mod win;
 
 use crate::core::*;
 use serde_json::{json, Value};
+use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 use std::time::Duration;
-use tauri::menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem, Submenu};
+use tauri::menu::{Menu, MenuItem, PredefinedMenuItem, Submenu};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{AppHandle, Emitter, Manager, WindowEvent};
 
 type Res<T> = Result<T, String>;
 
 const AUTHOR_URL: &str = "https://comez.dev";
-const GITHUB_URL: &str = "https://github.com/slaweally/Locarust";
+const SPONSOR_URL: &str = "https://www.megabre.com";
+const GITHUB_URL: &str = "https://github.com/Megabre/Locarust";
 
 struct Inner {
     settings: Settings,
@@ -85,13 +89,6 @@ fn alert(app: &AppHandle, text: impl Into<String>) {
     let _ = app.emit("notice", json!({ "text": text.into(), "error": true }));
 }
 
-fn report(app: &AppHandle, result: Res<String>) {
-    match result {
-        Ok(msg) => notice(app, msg),
-        Err(e) => alert(app, e),
-    }
-}
-
 /// State changed: the UI refreshes and the tray menu is rebuilt.
 fn changed(app: &AppHandle) {
     let _ = app.emit("changed", ());
@@ -126,7 +123,7 @@ fn services(state: tauri::State<'_, AppState>) -> Value {
             "name": "PHP",
             "role": if pools > 1 { t!("{count} versions × {workers} workers", count = pools, workers = PHP_WORKERS) } else { format!("FastCGI × {PHP_WORKERS}") },
             "version": short_version(&s.php),
-            "port": format!("{PHP_BASE_PORT}–{}", PHP_BASE_PORT + pools as u16 * PHP_WORKERS - 1),
+            "port": format!("{}–{}", s.php_port, s.php_port + pools as u16 * PHP_WORKERS - 1),
             "ok": ok("PHP"),
         }),
     ];
@@ -266,6 +263,7 @@ async fn overview(app: AppHandle) -> Res<Value> {
                 "projects": www,
                 "databases": dir_size(&home.join("data")),
                 "backups": dir_size(&backup::backups_dir(home)),
+                "cache": cache::size(home),
             },
             "backups": backup::list(home),
             "staleHosts": tagged.iter().any(|t| !names.contains(t)),
@@ -378,9 +376,94 @@ async fn remove_component(app: AppHandle, id: String, folder: String) -> Res<Str
 
 #[tauri::command]
 async fn refresh_catalog(app: AppHandle) -> Res<String> {
-    let msg = blocking(&app, |state| catalog::refresh(&state.home)).await?;
+    let msg = blocking(&app, |state| {
+        let msg = catalog::refresh(&state.home)?;
+        apps::refresh(&state.home)?;
+        Ok(msg)
+    })
+    .await?;
     changed(&app);
     Ok(msg)
+}
+
+// ---------- apps ----------
+
+#[tauri::command]
+fn apps(state: tauri::State<'_, AppState>) -> Value {
+    let lang = state.lock().settings.lang.clone();
+    apps::list(&state.home, &lang)
+}
+
+/// Saves an installed app's details to Downloads\<project>-credentials.txt and shows it in Explorer.
+#[tauri::command]
+fn save_credentials(project: String, text: String) -> Res<String> {
+    if !valid_name(&project) || text.len() > 16_384 {
+        return Err(t!("Invalid project name."));
+    }
+    let dir = std::env::var_os("USERPROFILE")
+        .map(|p| PathBuf::from(p).join("Downloads"))
+        .filter(|p| p.is_dir())
+        .unwrap_or_else(std::env::temp_dir);
+    let file = dir.join(format!("{project}-credentials.txt"));
+    // BOM + CRLF: opens right in every Windows editor.
+    std::fs::write(&file, format!("\u{feff}{}", text.replace("\r\n", "\n").replace('\n', "\r\n"))).map_err(|e| format!("{}: {e}", file.display()))?;
+    let _ = std::process::Command::new("explorer").arg(format!("/select,{}", file.display())).spawn();
+    Ok(t!("Saved: {path}", path = file.display()))
+}
+
+#[tauri::command]
+fn new_password() -> String {
+    apps::random_password()
+}
+
+/// Installs an app as a new project with progress events; returns the credentials to show.
+#[tauri::command]
+async fn install_app(
+    app: AppHandle,
+    id: String,
+    name: String,
+    title: String,
+    user: String,
+    email: String,
+    password: String,
+    php: String,
+) -> Res<Value> {
+    let emitter = app.clone();
+    let (creds, restart_needed) = exclusive(&app, move |state| {
+        let settings = state.lock().settings.clone();
+        let db = state.db();
+        let progress = |pct: Option<u64>, text: String| {
+            let _ = emitter.emit("progress", json!({ "pct": pct, "text": text }));
+        };
+        let req = apps::Request { app: id, name, title, user, email, password, php };
+        let creds = apps::install(&state.home, &req, &settings, db.as_ref(), &progress)?;
+        let php = creds["php"].as_str().unwrap_or_default().to_string();
+        let new_pool = php != settings.php && !settings.php_pools(&state.home).contains(&php);
+        {
+            let mut inner = state.lock();
+            if php != inner.settings.php {
+                inner.settings.project_php.insert(req.name.clone(), php);
+                inner.settings.save(&state.home)?;
+            }
+        }
+        let running = state.lock().stack.is_some();
+        if running && !new_pool {
+            if let Some(stack) = state.lock().stack.as_mut() {
+                stack.reload()?;
+            }
+        }
+        // The project is installed either way; a declined hosts prompt is only a warning.
+        if let Err(e) = sync_hosts(&state.home) {
+            alert(&emitter, e);
+        }
+        Ok((creds, running && new_pool))
+    })
+    .await?;
+    if restart_needed {
+        restart(app.clone()).await?;
+    }
+    changed(&app);
+    Ok(creds)
 }
 
 /// Selects a service version ("" = off) or switches the web server ("web" -> nginx/apache).
@@ -661,7 +744,10 @@ fn edit_config(state: tauri::State<'_, AppState>, target: String) -> Res<()> {
 fn php_extensions(state: tauri::State<'_, AppState>) -> Value {
     let s = state.lock().settings.clone();
     let dir = state.home.join("bin/php").join(&s.php);
-    core::php_extensions(&dir, &s).into_iter().map(|(name, on)| json!({ "name": name, "on": on })).collect()
+    let ioncube = json!({ "name": "ioncube", "label": "ionCube Loader", "on": s.php_ext.get("ioncube") == Some(&true) });
+    std::iter::once(ioncube)
+        .chain(core::php_extensions(&dir, &s).into_iter().map(|(name, on)| json!({ "name": name, "on": on })))
+        .collect()
 }
 
 /// Switches an extension on/off (for every PHP version); restarts the services when they run.
@@ -679,11 +765,74 @@ async fn set_php_extension(app: AppHandle, name: String, on: bool) -> Res<String
         inner.settings = s;
         inner.stack.is_some()
     };
+    // ionCube is not shipped with PHP: fetch the loader for every installed version first.
+    let mut missing = Vec::new();
+    if name == "ioncube" && on {
+        missing = blocking(&app, |state| {
+            Ok(versions(&state.home, "php").into_iter().filter_map(|v| services::ensure_ioncube(&state.home, &v).err()).collect::<Vec<_>>())
+        })
+        .await?;
+    }
     if running {
         restart(app.clone()).await?;
     }
     changed(&app);
-    Ok(if on { t!("{name} enabled.", name = name) } else { t!("{name} disabled.", name = name) })
+    let msg = if on { t!("{name} enabled.", name = name) } else { t!("{name} disabled.", name = name) };
+    Ok(if missing.is_empty() { msg } else { format!("{msg} {}", missing.join(" ")) })
+}
+
+// ---------- basic settings (php.ini, my.ini, nginx, Apache) ----------
+
+/// "php:<installed folder>", "mysql", "nginx" or "apache".
+fn conf_section_ok(home: &std::path::Path, section: &str) -> bool {
+    match section.split_once(':') {
+        Some(("php", folder)) => versions(home, "php").iter().any(|v| v == folder),
+        None => matches!(section, "mysql" | "nginx" | "apache"),
+        _ => false,
+    }
+}
+
+#[tauri::command]
+fn conf(state: tauri::State<'_, AppState>, section: String) -> Res<Value> {
+    if !conf_section_ok(&state.home, &section) {
+        return Err(t!("Unknown config file."));
+    }
+    let s = state.lock().settings.clone();
+    let fields: Vec<Value> =
+        s.conf_values(&section).into_iter().map(|(key, value, default)| json!({ "key": key, "value": value, "default": default })).collect();
+    Ok(json!({ "fields": fields, "extra": s.conf_extra(&section) }))
+}
+
+/// Saves a section; values equal to the default are not stored. true: running services must restart.
+#[tauri::command]
+fn set_conf(state: tauri::State<'_, AppState>, section: String, values: BTreeMap<String, String>, extra: String) -> Res<bool> {
+    if !conf_section_ok(&state.home, &section) {
+        return Err(t!("Unknown config file."));
+    }
+    let mut inner = state.lock();
+    let mut s = inner.settings.clone();
+    let mut stored = BTreeMap::new();
+    for (key, _, default) in s.conf_values(&section) {
+        let Some(value) = values.get(key).map(|v| v.trim()) else { continue };
+        if !valid_conf_value(value) {
+            return Err(t!("Invalid value for {key}: letters, digits and . _ : / + - only.", key = key));
+        }
+        if value != default {
+            stored.insert(key.to_string(), value.to_string());
+        }
+    }
+    if !extra.trim().is_empty() {
+        stored.insert("extra".into(), extra.replace("\r\n", "\n").trim().to_string());
+    }
+    if stored.is_empty() {
+        s.conf.remove(&section);
+    } else {
+        s.conf.insert(section, stored);
+    }
+    s.save(&state.home)?;
+    let changed = s != inner.settings;
+    inner.settings = s;
+    Ok(changed && inner.stack.is_some())
 }
 
 /// Changes the project's PHP version; empty = default. true: the services must restart.
@@ -745,7 +894,10 @@ async fn quick_app(app: AppHandle, template: String, name: String, version: Stri
                 stack.reload()?;
             }
         }
-        sync_hosts(&state.home)?;
+        // The project is installed either way; a declined hosts prompt is only a warning.
+        if let Err(e) = sync_hosts(&state.home) {
+            alert(&emitter, e);
+        }
         Ok((msg, running && new_pool))
     })
     .await?;
@@ -754,6 +906,55 @@ async fn quick_app(app: AppHandle, template: String, name: String, version: Stri
     }
     changed(&app);
     Ok(msg)
+}
+
+/// Deletes a project. A backup (files + database) is always taken first, so a wrong click loses nothing.
+/// Also removes its database (when asked), PHP choice, web server override, certificate and hosts entry.
+#[tauri::command]
+async fn delete_project(app: AppHandle, name: String, with_db: bool) -> Res<String> {
+    exclusive(&app, move |state| {
+        let dir = state.home.join("www").join(&name);
+        if !valid_name(&name) || !dir.is_dir() {
+            return Err(t!("Project {name} was not found.", name = name));
+        }
+        let db = state.db();
+        let backup = backup::backup_project(&state.home, &name, db.as_ref())?;
+        std::fs::remove_dir_all(&dir).map_err(|e| t!("Could not delete {path}: {error}", path = dir.display(), error = e))?;
+        if let (true, Some(db)) = (with_db, &db) {
+            let database = mysql::db_name(&name);
+            if db.databases()?.contains(&database) {
+                db.query(&format!("DROP DATABASE `{database}`"))?;
+            }
+        }
+        for web in ["nginx", "apache"] {
+            let _ = std::fs::remove_file(site_override(&state.home, &name, web));
+        }
+        let (crt, key) = ssl::site_files(&state.home, &name);
+        let _ = (std::fs::remove_file(crt), std::fs::remove_file(key));
+        {
+            let mut inner = state.lock();
+            if inner.settings.project_php.remove(&name).is_some() {
+                inner.settings.save(&state.home)?;
+            }
+        }
+        // The PHP pool list is unchanged by a delete, so a reload is enough.
+        if let Some(stack) = state.lock().stack.as_mut() {
+            stack.reload()?;
+        }
+        let file = backup.file_name().unwrap_or_default().to_string_lossy().into_owned();
+        Ok(match sync_hosts(&state.home) {
+            Ok(_) => t!("{name} deleted (backed up first: {file}).", name = name, file = file),
+            Err(e) => format!("{} {e}", t!("{name} deleted (backed up first: {file}).", name = name, file = file)),
+        })
+    })
+    .await
+    .inspect(|_| changed(&app))
+}
+
+/// Empties cache/ (downloaded archives and Composer packages); they are fetched again when needed.
+#[tauri::command]
+async fn clear_cache(app: AppHandle) -> Res<String> {
+    exclusive(&app, |state| cache::clear(&state.home).map(|_| t!("The download cache was emptied."))).await
 }
 
 #[tauri::command]
@@ -837,7 +1038,11 @@ fn open(state: tauri::State<'_, AppState>, target: String, name: Option<String>)
             let page = state.lock().update.as_ref().map(|r| r.page.clone());
             page.ok_or_else(|| t!("No update information."))?.into()
         }
+        // Only local project addresses (an installed app's admin page).
+        ("url", Some(u)) if (u.starts_with("http://") || u.starts_with("https://"))
+            && u.split('/').nth(2).and_then(|h| h.split(':').next()).is_some_and(|h| h.ends_with(&format!(".{TLD}"))) => u.into(),
         ("author", _) => AUTHOR_URL.into(),
+        ("sponsor", _) => SPONSOR_URL.into(),
         ("github", _) => GITHUB_URL.into(),
         ("translate", _) => format!("{GITHUB_URL}/tree/main/lang").into(),
         _ => return Err(t!("Unknown target.")),
@@ -927,144 +1132,40 @@ fn toggle_services(app: &AppHandle) {
     });
 }
 
-/// Tray menu: projects, quick app, tools, version selection per service.
+/// Locarust's own compact tray menu: the state at a glance, the master switch and the sites.
+/// Everything else lives in the main window.
 fn tray_menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
     let state = app.state::<AppState>();
-    let (settings, running) = {
+    let (running, starting) = {
         let inner = state.lock();
-        (inner.settings.clone(), inner.stack.is_some() || inner.starting)
+        (inner.stack.is_some(), inner.starting)
     };
-    let home = &state.home;
     let item = |id: &str, text: &str| MenuItem::with_id(app, id, text, true, None::<&str>);
+    let status = if starting {
+        t!("Starting…")
+    } else if running {
+        t!("Services are running.")
+    } else {
+        t!("Services stopped")
+    };
     let menu = Menu::new(app)?;
-    let about = Submenu::new(app, "Locarust", true)?;
-    about.append(&MenuItem::with_id(app, "version", format!("Locarust v{}", update::CURRENT), false, None::<&str>)?)?;
-    about.append(&item("show", &t!("Open window"))?)?;
-    about.append(&item("update:check", &t!("Check for updates"))?)?;
-    about.append(&item("open:github", &t!("GitHub page"))?)?;
-    menu.append(&about)?;
+    menu.append(&MenuItem::with_id(app, "status", format!("Locarust v{} · {status}", update::CURRENT), false, None::<&str>)?)?;
     menu.append(&PredefinedMenuItem::separator(app)?)?;
-
-    let www = Submenu::new(app, "www", true)?;
-    for name in projects(home) {
-        www.append(&item(&format!("site:{name}"), &format!("{name}.{TLD}"))?)?;
-    }
-    www.append(&PredefinedMenuItem::separator(app)?)?;
-    www.append(&item("open:www", &t!("Open the www folder"))?)?;
-    menu.append(&www)?;
-
-    let quick = Submenu::new(app, t!("Quick app"), true)?;
-    for t in quickapp::TEMPLATES {
-        let name = if t.id == "blank" { t!("Blank PHP") } else { t.name.to_string() };
-        quick.append(&item(&format!("quick:{}", t.id), &name)?)?;
-    }
-    menu.append(&quick)?;
-
-    let tools = Submenu::new(app, t!("Tools"), true)?;
-    tools.append(&item("terminal", &t!("Terminal"))?)?;
-    tools.append(&item("tool:hosts", &t!("Sync the hosts file"))?)?;
-    tools.append(&item("edit:hosts", &t!("Edit the hosts file (admin)"))?)?;
-    tools.append(&item("tool:catalog", &t!("Refresh the component catalog"))?)?;
-    tools.append(&item("options:components", &t!("Components…"))?)?;
-    tools.append(&CheckMenuItem::with_id(app, "tool:path", t!("Add tools to PATH"), true, services::on_user_path(home), None::<&str>)?)?;
-    tools.append(&PredefinedMenuItem::separator(app)?)?;
-    tools.append(&item("open:logs", &t!("Logs"))?)?;
-    tools.append(&item("open:etc", &t!("Config files"))?)?;
-    tools.append(&item("open:backups", &t!("Backups"))?)?;
-    menu.append(&tools)?;
-    menu.append(&PredefinedMenuItem::separator(app)?)?;
-
-    let labels = [
-        ("nginx", "Nginx"), ("apache", "Apache"), ("mysql", "MySQL / MariaDB"), ("postgresql", "PostgreSQL"),
-        ("mailpit", "Mailpit"), ("go", "Go"), ("nodejs", "Node.js"), ("php", "PHP"), ("python", "Python"),
-        ("memcached", "Memcached"), ("redis", "Redis"),
-    ];
-    for (i, (service, label)) in labels.iter().enumerate() {
-        if matches!(i, 4 | 5 | 9) {
-            menu.append(&PredefinedMenuItem::separator(app)?)?;
-        }
-        let optional = SERVICES.iter().any(|(s, o)| s == service && *o);
-        let current = settings.version(service);
-        let installed = versions(home, service);
-        let on = match *service {
-            "nginx" | "apache" => settings.web == *service,
-            _ => !current.is_empty(),
-        };
-        let sub = Submenu::new(app, *label, true)?;
-        if matches!(*service, "nginx" | "apache") {
-            sub.append(&CheckMenuItem::with_id(app, format!("ver:web:{service}"), t!("Use as web server"), !installed.is_empty(), on, None::<&str>)?)?;
-            sub.append(&PredefinedMenuItem::separator(app)?)?;
-        }
-        if optional {
-            sub.append(&CheckMenuItem::with_id(app, format!("ver:{service}:"), t!("Off"), true, current.is_empty(), None::<&str>)?)?;
-        }
-        for v in &installed {
-            sub.append(&CheckMenuItem::with_id(app, format!("ver:{service}:{v}"), v, true, v == current, None::<&str>)?)?;
-        }
-        if installed.is_empty() {
-            sub.append(&item("options:components", &t!("Not installed — download…"))?)?;
-        }
-        if *service == "mailpit" && on {
-            sub.append(&PredefinedMenuItem::separator(app)?)?;
-            sub.append(&item("open:mailpit", &t!("Open the inbox"))?)?;
-        }
-        sub.append(&PredefinedMenuItem::separator(app)?)?;
-        match *service {
-            "nginx" | "apache" => {
-                sub.append(&CheckMenuItem::with_id(app, "ssl:toggle", "SSL (https)", true, settings.ssl, None::<&str>)?)?;
-                sub.append(&item(&format!("edit:{service}"), &t!("Global config file (custom.conf)"))?)?;
-                sub.append(&item("open:sites", &t!("Per-project config folder"))?)?;
-            }
-            "php" => {
-                let ext = Submenu::new(app, t!("Extensions"), !current.is_empty())?;
-                for (name, enabled) in core::php_extensions(&home.join("bin/php").join(current), &settings) {
-                    ext.append(&CheckMenuItem::with_id(app, format!("ext:{name}"), &name, true, enabled, None::<&str>)?)?;
-                }
-                sub.append(&ext)?;
-                sub.append(&item("edit:php", &t!("php.ini (your settings)"))?)?;
-            }
-            "mysql" => sub.append(&item("edit:mysql", &t!("my.ini (your settings)"))?)?,
-            _ => {}
-        }
-        let stack_name = match *service {
-            "nginx" => Some("nginx"),
-            "apache" => Some("Apache"),
-            "php" => Some("PHP"),
-            "mysql" => Some("MySQL"),
-            "postgresql" => Some("PostgreSQL"),
-            "redis" => Some("Redis"),
-            "memcached" => Some("Memcached"),
-            "mailpit" => Some("Mailpit"),
-            _ => None,
-        };
-        let web_active = !matches!(*service, "nginx" | "apache") || settings.web == *service;
-        if let (Some(n), true, true) = (stack_name, running && on, web_active) {
-            sub.append(&item(&format!("svc:restart:{n}"), &t!("Restart"))?)?;
-            if !matches!(n, "nginx" | "Apache" | "PHP") {
-                sub.append(&item(&format!("svc:stop:{n}"), &t!("Stop (temporarily)"))?)?;
-                sub.append(&item(&format!("svc:start:{n}"), &t!("Start"))?)?;
-            }
-        }
-        sub.append(&item(&format!("bin:{service}"), &t!("Open folder"))?)?;
-        menu.append(&sub)?;
-    }
-    menu.append(&PredefinedMenuItem::separator(app)?)?;
-    menu.append(&item("toggle", &if running { t!("Stop all") } else { t!("Start all") })?)?;
+    menu.append(&item("show", &t!("Open Locarust"))?)?;
+    menu.append(&item("toggle", &if running || starting { t!("Stop all") } else { t!("Start all") })?)?;
     if running {
         menu.append(&item("restart", &t!("Restart"))?)?;
     }
     menu.append(&PredefinedMenuItem::separator(app)?)?;
-    let profiles = Submenu::new(app, t!("Profile"), true)?;
-    for name in settings.profiles.keys() {
-        profiles.append(&item(&format!("profile:{name}"), name)?)?;
+    let sites = Submenu::new(app, t!("Sites"), true)?;
+    let settings = state.lock().settings.clone();
+    for name in projects(&state.home) {
+        sites.append(&item(&format!("site:{name}"), settings.url(&name).trim_end_matches('/'))?)?;
     }
-    if !settings.profiles.is_empty() {
-        profiles.append(&PredefinedMenuItem::separator(app)?)?;
-    }
-    profiles.append(&item("options:settings", &t!("Manage profiles…"))?)?;
-    menu.append(&profiles)?;
-    menu.append(&item("terminal", &t!("Terminal"))?)?;
-    menu.append(&item("options", &t!("Options…"))?)?;
+    sites.append(&PredefinedMenuItem::separator(app)?)?;
+    sites.append(&item("open:www", &t!("Open the www folder"))?)?;
+    menu.append(&sites)?;
+    menu.append(&PredefinedMenuItem::separator(app)?)?;
     menu.append(&item("quit", &t!("Quit"))?)?;
     Ok(menu)
 }
@@ -1077,119 +1178,30 @@ fn refresh_tray(app: &AppHandle) -> tauri::Result<()> {
 }
 
 fn on_tray_menu(app: &AppHandle, id: &str) {
-    let open_target = |target: &str, name: Option<String>| {
-        if let Err(e) = open(app.state::<AppState>(), target.into(), name) {
-            alert(app, e);
+    let result = match id.split_once(':') {
+        Some(("site", name)) => open(app.state::<AppState>(), "site".into(), Some(name.into())),
+        Some(("open", target)) => open(app.state::<AppState>(), target.into(), None),
+        _ => {
+            match id {
+                "show" => show_window(app),
+                "toggle" => toggle_services(app),
+                "restart" => {
+                    let app = app.clone();
+                    tauri::async_runtime::spawn(async move {
+                        match restart(app.clone()).await {
+                            Ok(()) => notice(&app, t!("The services were restarted.")),
+                            Err(e) => alert(&app, e),
+                        }
+                    });
+                }
+                "quit" => quit(app),
+                _ => {}
+            }
+            Ok(())
         }
     };
-    match id.split_once(':') {
-        Some(("site", name)) => open_target("site", Some(name.into())),
-        Some(("open", target)) => open_target(target, None),
-        Some(("quick", template)) => {
-            show_window(app);
-            let _ = app.emit("navigate", json!({ "quick": template }));
-        }
-        Some(("ver", rest)) => {
-            if let Some((service, version)) = rest.split_once(':') {
-                if let Err(e) = select_version(app, service, version) {
-                    alert(app, e);
-                }
-            }
-        }
-        Some(("svc", rest)) => {
-            if let Some((action, name)) = rest.split_once(':') {
-                let (app, action, name) = (app.clone(), action.to_string(), name.to_string());
-                tauri::async_runtime::spawn(async move {
-                    report(&app, service_action(app.clone(), name, action).await);
-                });
-            }
-        }
-        Some(("ssl", _)) => {
-            let on = !app.state::<AppState>().lock().settings.ssl;
-            let app = app.clone();
-            tauri::async_runtime::spawn(async move {
-                report(&app, set_ssl(app.clone(), on).await);
-            });
-        }
-        Some(("ext", name)) => {
-            let state = app.state::<AppState>();
-            // Take the lock once (taking it twice in one expression deadlocks).
-            let settings = state.lock().settings.clone();
-            let dir = state.home.join("bin/php").join(&settings.php);
-            let currently = core::php_extensions(&dir, &settings).iter().any(|(n, on)| n == name && *on);
-            let on = !currently;
-            let (app, name) = (app.clone(), name.to_string());
-            tauri::async_runtime::spawn(async move {
-                report(&app, set_php_extension(app.clone(), name, on).await);
-            });
-        }
-        Some(("edit", target)) => {
-            if let Err(e) = edit_config(app.state::<AppState>(), target.into()) {
-                alert(app, e);
-            }
-        }
-        Some(("bin", service)) => open_target("bin", Some(service.into())),
-        Some(("update", _)) => {
-            let app = app.clone();
-            tauri::async_runtime::spawn(async move {
-                match check_update(app.clone()).await {
-                    Ok(Some(v)) => notice(&app, t!("A new version is ready: v{version}", version = v)),
-                    Ok(None) => notice(&app, t!("Locarust is up to date (v{version}).", version = update::CURRENT)),
-                    Err(e) => alert(&app, e),
-                }
-                changed(&app);
-            });
-        }
-        Some(("tool", "catalog")) => {
-            let app = app.clone();
-            tauri::async_runtime::spawn(async move {
-                report(&app, refresh_catalog(app.clone()).await);
-            });
-        }
-        Some(("tool", "path")) => {
-            let state = app.state::<AppState>();
-            let on = !services::on_user_path(&state.home);
-            match set_path(state, on) {
-                Ok(_) => notice(app, if on { t!("Tools added to PATH.") } else { t!("Tools removed from PATH.") }),
-                Err(e) => alert(app, e),
-            }
-            changed(app);
-        }
-        Some(("profile", name)) => report(app, apply_profile(app.clone(), name.into())),
-        Some(("options", tab)) => {
-            show_window(app);
-            let _ = app.emit("navigate", json!({ "tab": tab }));
-        }
-        Some(("tool", "hosts")) => {
-            let app = app.clone();
-            tauri::async_runtime::spawn(async move {
-                report(&app, fix_hosts(app.clone()).await);
-            });
-        }
-        _ => match id {
-            "show" => show_window(app),
-            "toggle" => toggle_services(app),
-            "restart" => {
-                let app = app.clone();
-                tauri::async_runtime::spawn(async move {
-                    match restart(app.clone()).await {
-                        Ok(()) => notice(&app, t!("The services were restarted.")),
-                        Err(e) => alert(&app, e),
-                    }
-                });
-            }
-            "terminal" => {
-                if let Err(e) = open_terminal(app.state::<AppState>()) {
-                    alert(app, e);
-                }
-            }
-            "options" => {
-                show_window(app);
-                let _ = app.emit("navigate", json!({ "tab": "settings" }));
-            }
-            "quit" => quit(app),
-            _ => {}
-        },
+    if let Err(e) = result {
+        alert(app, e);
     }
 }
 
@@ -1262,7 +1274,7 @@ fn main() {
             set_php_extension, components, install_component, remove_component,
             refresh_catalog, set_service, save_profile, apply_profile, delete_profile, open_terminal, set_path, save_settings, set_project_php, set_logon,
             quick_app, templates, template_versions, backup_project, backup_databases, restore, fix_hosts, open, check_update, install_update,
-            languages, translations, set_language
+            languages, translations, set_language, conf, set_conf, delete_project, clear_cache, apps, new_password, install_app, save_credentials
         ])
         .on_window_event(|window, event| {
             // The close button hides to the tray; quitting is in the tray menu.
@@ -1295,8 +1307,18 @@ fn main() {
                         alert(&handle, e);
                     }
                 }
-                if let Ok(Some(version)) = check_update(handle.clone()).await {
-                    notice(&handle, t!("A new version is ready: v{version}", version = version));
+                // At start, then every hour while Locarust stays open in the tray (it can run for days).
+                // Each new version is announced once; the band button stays until it is installed.
+                let mut announced = String::new();
+                loop {
+                    if let Ok(Some(version)) = check_update(handle.clone()).await {
+                        if version != announced {
+                            notice(&handle, t!("A new version is ready: v{version}", version = version));
+                            changed(&handle);
+                            announced = version;
+                        }
+                    }
+                    let _ = tauri::async_runtime::spawn_blocking(|| std::thread::sleep(Duration::from_secs(3600))).await;
                 }
             });
             Ok(())

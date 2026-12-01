@@ -32,7 +32,7 @@
 
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
-html, body { height: 100%; }
+html, body { height: 100%; overflow: clip; }
 body {
   margin: 0;
   display: grid;
@@ -332,6 +332,9 @@ legend { padding: 0; margin-bottom: 8px; font-size: 13px; font-weight: 650; }
 .lang-dialog h2 { font-size: 15px; margin-bottom: 4px; }
 .lang-dialog form { display: grid; gap: 12px; margin-top: 12px; }
 .lang-dialog select { width: 100%; }
+.creds-dialog { width: min(560px, 92vw); gap: 14px; }
+.creds-dialog[open] { display: grid; }
+.creds-dialog .dialog-actions { display: flex; margin: 0; justify-content: flex-end; }
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
@@ -389,3 +392,38 @@ legend { padding: 0; margin-bottom: 8px; font-size: 13px; font-weight: 650; }
 .plate-actions { grid-row: 1 / span 2; grid-column: 4; display: flex; gap: 2px; margin-left: 4px; }
 .plate-actions .icon-btn { width: 26px; height: 26px; }
 .plate[data-state="off"] .plate-actions .icon-btn { color: var(--lamp); }
+
+/* ---------- Apps ---------- */
+.app-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 10px; }
+.app-card { display: grid; gap: 8px; align-content: space-between; padding: 12px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--plate); }
+.app-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.app-name { font-weight: 650; }
+.app-desc { color: var(--muted); font-size: 13px; }
+.app-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.app-form { display: grid; gap: 12px; padding: 14px; margin-bottom: 14px; border: 1px solid var(--line-strong); border-radius: var(--radius); background: var(--panel); }
+.app-form h3 { margin: 0; font-size: 14px; }
+.app-fields { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 10px 16px; }
+.app-fields label { display: grid; gap: 4px; }
+.app-fields label > span:first-child { color: var(--muted); font-size: 12.5px; }
+.app-fields input, .app-fields select { width: 100%; }
+.app-fields .field-inline input { width: 100%; }
+.app-fields .row input { flex: 1; min-width: 0; }
+.creds { display: grid; grid-template-columns: max-content 1fr; gap: 6px 14px; margin: 0; }
+.cred { display: contents; }
+.cred dt { color: var(--muted); }
+.cred dd { margin: 0; display: flex; align-items: center; gap: 6px; min-width: 0; }
+.cred code { font-family: ui-monospace, "Cascadia Mono", Consolas, monospace; font-size: 12.5px; user-select: all; overflow-wrap: anywhere; }
+
+/* ---------- Configuration ---------- */
+.conf-form { display: grid; gap: 14px; max-width: 720px; }
+.conf-version { display: inline-grid; grid-template-columns: auto auto; align-items: center; gap: 10px; justify-self: start; }
+.conf-version > span, .conf-extra > span:first-child { color: var(--muted); }
+.conf-fields { display: grid; border: 1px solid var(--line); border-radius: var(--radius); background: var(--plate); }
+.conf-field { display: grid; grid-template-columns: 190px 140px 1fr; align-items: center; gap: 12px; padding: 9px 12px; border-top: 1px solid var(--line); }
+.conf-field:first-child { border-top: 0; }
+.conf-key { font-family: ui-monospace, "Cascadia Mono", Consolas, monospace; font-size: 12.5px; }
+.conf-field input { width: 100%; }
+.conf-extra { display: grid; gap: 6px; }
+.conf-extra textarea { width: 100%; font: 12.5px/1.5 ui-monospace, "Cascadia Mono", Consolas, monospace; padding: 8px; border: 1px solid var(--line-strong); border-radius: var(--radius); background: var(--plate); color: var(--text); resize: vertical; user-select: text; }
+.conf-extra textarea:focus-visible { outline: none; border-color: var(--focus); box-shadow: 0 0 0 1px var(--focus); }
+@media (max-width: 720px) { .conf-field { grid-template-columns: 1fr 120px; } .conf-field .hint { grid-column: 1 / -1; } }

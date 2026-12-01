@@ -81,6 +81,7 @@ async function refreshServices() {
     const restartLabel = s.paused ? t("Start") : t("Restart");
     const actions = running ? `<span class="plate-actions">
         <button class="icon-btn" type="button" data-svc="restart" data-name="${esc(s.id)}" title="${esc(restartLabel)}" aria-label="${esc(`${restartLabel}: ${s.name}`)}">${icon(s.paused ? "power" : "refresh")}</button>
+        ${s.id === "Mailpit" && !s.paused ? `<button class="icon-btn" type="button" data-open="mailpit" title="${esc(t("Open the inbox"))}" aria-label="${esc(t("Open the inbox"))}">${icon("mail")}</button>` : ""}
         ${s.stoppable && !s.paused ? `<button class="icon-btn" type="button" data-svc="stop" data-name="${esc(s.id)}" title="${esc(t("Stop"))}" aria-label="${esc(`${t("Stop")}: ${s.name}`)}">${icon("power")}</button>` : ""}
       </span>` : "";
     return `<li class="plate" data-state="${state}">
@@ -165,6 +166,11 @@ function toggleProjectSettings(button, name) {
       <button class="btn" type="button" data-site-conf="${esc(name)}">${esc(t("Edit in Notepad"))}</button>
       <button class="btn" type="button" data-action="apply">${esc(t("Apply"))}</button>
       ${p.customConf ? `<button class="btn btn-quiet" type="button" data-site-reset="${esc(name)}">${esc(t("Back to generated"))}</button><span class="hint">${esc(t("A project-specific config is in use."))}</span>` : ""}
+    </div>
+    <div class="panel-line"><span class="panel-title">${esc(t("Delete"))}</span>
+      ${overview.settings.mysql ? `<label class="check"><input type="checkbox" data-delete-db checked> ${esc(t("Also delete its database"))}</label>` : ""}
+      <button class="btn btn-danger" type="button" data-delete-project="${esc(name)}">${icon("trash")}<span>${esc(t("Delete project"))}</span></button>
+      <span class="hint">${esc(t("A backup of the files and the database is taken first."))}</span>
     </div></div></td></tr>`);
   renderProjectDb(row.nextElementSibling.querySelector("[data-db-line]"), name);
   button.setAttribute("aria-expanded", "true");
@@ -248,7 +254,7 @@ async function refreshOverview() {
   // A background refresh must not wipe what the user is typing.
   if (!$("settings").contains(document.activeElement)) {
     for (const radio of form.web) radio.checked = radio.value === s.web;
-    for (const key of "port db_port pg_port redis_port memcached_port mail_port smtp_port https_port".split(" ")) form[key].value = s[key];
+    for (const key of "port db_port pg_port redis_port memcached_port mail_port smtp_port https_port php_port".split(" ")) form[key].value = s[key];
     form.autostart.checked = s.autostart;
   }
   $("s-logon").checked = overview.runAtLogon;
@@ -261,6 +267,10 @@ async function refreshOverview() {
         <button class="btn btn-quiet" type="button" data-profile-delete="${esc(name)}">${esc(t("Delete"))}</button></span></li>`).join("")
     : `<li class="hint">${esc(t("No profiles yet."))}</li>`;
 
+  $("cache-size").textContent = t("Now: {size}.", { size: bytes(overview.disk.cache) });
+  $("update-hint").textContent = overview.update
+    ? t("Version {version} is available; you have {current}.", { version: overview.update.version, current: overview.version })
+    : t("You have version {current}. Locarust checks GitHub when it starts and every hour.", { current: overview.version });
   const update = $("update-btn");
   update.hidden = !overview.update;
   if (overview.update) update.textContent = t("v{version} ready · Update", { version: overview.update.version });
@@ -305,6 +315,22 @@ document.addEventListener("click", async (event) => {
       renderProjectDb(el.closest("[data-db-line]"), d.dbDrop);
     }
     else if (d.ext) { await run(null, "set_php_extension", { name: d.ext, on: el.checked }, t("Applying…")); }
+    else if (d.deleteProject) {
+      if (el.dataset.confirm !== "1") { el.dataset.confirm = "1"; el.lastChild.textContent = t("Are you sure? Delete"); return; }
+      const withDb = !!el.closest(".panel-line").querySelector("[data-delete-db]")?.checked;
+      await run(el, "delete_project", { name: d.deleteProject, withDb }, t("Backing up and deleting…"));
+      refreshOverview();
+    }
+    else if (d.bin) await invoke("open", { target: "bin", name: d.bin });
+    else if (d.action === "check-update") {
+      const found = await run(el, "check_update", {}, t("Checking for updates…"));
+      say(found ? t("A new version is ready: v{version}", { version: found }) : t("Locarust is up to date (v{version}).", { version: overview.version }), "ok");
+      refreshOverview();
+    }
+    else if (d.action === "clear-cache") { await run(el, "clear_cache", {}); refreshOverview(); }
+    else if (d.app) openAppForm(d.app);
+    else if (d.copy !== undefined) { await navigator.clipboard.writeText(d.copy); say(t("Copied."), "ok"); }
+    else if (d.url) await invoke("open", { target: "url", name: d.url });
     else if (d.action === "fix-hosts") { await run(el, "fix_hosts", {}, t("Waiting for administrator approval…")); refreshOverview(); }
   } catch (e) {
     if (!$("message").textContent) say(String(e), "error");
@@ -400,7 +426,7 @@ $("settings").addEventListener("submit", async (event) => {
   event.preventDefault();
   const f = event.target.elements;
   const settings = { web: f.web.value, autostart: f.autostart.checked };
-  for (const key of "port db_port pg_port redis_port memcached_port mail_port smtp_port https_port".split(" ")) settings[key] = Number(f[key].value);
+  for (const key of "port db_port pg_port redis_port memcached_port mail_port smtp_port https_port php_port".split(" ")) settings[key] = Number(f[key].value);
   try {
     const restart = await run(event.submitter, "save_settings", { settings });
     say(t("Settings saved."), "ok");
@@ -472,7 +498,7 @@ async function refreshComponents() {
   if (php) {
     const list = await invoke("php_extensions");
     php.insertAdjacentHTML("beforeend", `<div class="ext-title">${esc(t("Extensions (every PHP version; the services restart on change)"))}</div>
-      <div class="ext-grid">${list.map((x) => `<label class="check"><input type="checkbox" data-ext="${esc(x.name)}"${x.on ? " checked" : ""}> ${esc(x.name)}</label>`).join("")}</div>`);
+      <div class="ext-grid">${list.map((x) => `<label class="check"><input type="checkbox" data-ext="${esc(x.name)}"${x.on ? " checked" : ""}> ${esc(x.label || x.name)}</label>`).join("")}</div>`);
   }
 }
 
@@ -495,8 +521,194 @@ function renderComponent(c, web) {
     return `<li><span class="comp-ver">${esc(v.version)}${tags}<small>${v.installed ? esc(t("installed")) : ""}</small></span><span class="comp-actions">${actions}</span></li>`;
   }).join("");
   return `<div class="comp"><div class="comp-head"><span><span class="comp-name">${esc(c.name)}</span>
-    <span class="comp-state" data-on="${on}">${state}</span></span>${toggle}</div><ul class="comp-rows">${rows}</ul></div>`;
+    <span class="comp-state" data-on="${on}">${state}</span></span><span class="row">${toggle}${c.versions.some((v) => v.installed) ? `<button class="icon-btn" type="button" data-bin="${esc(c.id)}" title="${esc(t("Open folder"))}" aria-label="${esc(t("Open folder"))}">${icon("folder")}</button>` : ""}</span></div><ul class="comp-rows">${rows}</ul></div>`;
 }
+
+// ---------- Configuration ----------
+
+/** What each basic setting does (php.ini, my.ini, nginx, Apache). */
+const CONF_HELP = {
+  memory_limit: "Sets the maximum amount of memory that a script is allowed to allocate.",
+  max_execution_time: "Sets the maximum time in seconds a script is allowed to run before it is terminated.",
+  max_input_time: "Sets the maximum time in seconds a script is allowed to parse input data, like POST and GET.",
+  max_input_vars: "Sets the limit of the number of inputs for posting forms.",
+  post_max_size: "Maximum size of POST data that PHP will accept.",
+  upload_max_filesize: "The maximum size of an uploaded file.",
+  "date.timezone": "Default time zone for date functions (e.g. UTC, Europe/Istanbul).",
+  display_errors: "Show PHP errors in the page (On) or only in the log (Off).",
+  max_connections: "Maximum number of simultaneous client connections.",
+  innodb_buffer_pool_size: "Memory InnoDB uses to cache tables and indexes; the most important MySQL setting.",
+  max_allowed_packet: "Largest single query or row; raise it for big imports.",
+  wait_timeout: "Seconds an idle connection stays open.",
+  client_max_body_size: "Largest request body (uploads); 0 means no limit.",
+  fastcgi_read_timeout: "Seconds nginx waits for PHP to answer.",
+  keepalive_timeout: "Seconds an idle browser connection stays open.",
+  gzip: "Compress text responses (on or off).",
+  Timeout: "Seconds Apache waits for a request and for PHP to answer.",
+  KeepAliveTimeout: "Seconds an idle browser connection stays open.",
+  LimitRequestBody: "Largest request body in bytes (uploads); 0 means no limit.",
+};
+// Listed so lang/en.json picks them up; CONF_HELP holds the English keys.
+void [t("Sets the maximum amount of memory that a script is allowed to allocate."), t("Sets the maximum time in seconds a script is allowed to run before it is terminated."),
+  t("Sets the maximum time in seconds a script is allowed to parse input data, like POST and GET."), t("Sets the limit of the number of inputs for posting forms."),
+  t("Maximum size of POST data that PHP will accept."), t("The maximum size of an uploaded file."), t("Default time zone for date functions (e.g. UTC, Europe/Istanbul)."),
+  t("Show PHP errors in the page (On) or only in the log (Off)."), t("Maximum number of simultaneous client connections."),
+  t("Memory InnoDB uses to cache tables and indexes; the most important MySQL setting."), t("Largest single query or row; raise it for big imports."),
+  t("Seconds an idle connection stays open."), t("Largest request body (uploads); 0 means no limit."), t("Seconds nginx waits for PHP to answer."),
+  t("Seconds an idle browser connection stays open."), t("Compress text responses (on or off)."), t("Seconds Apache waits for a request and for PHP to answer."),
+  t("Largest request body in bytes (uploads); 0 means no limit.")];
+
+function confKind() {
+  return document.querySelector('input[name="conf-kind"]:checked').value;
+}
+
+function confSection() {
+  return confKind() === "php" ? `php:${$("conf-version").value}` : confKind();
+}
+
+async function refreshConfig() {
+  const kind = confKind();
+  $("conf-version-wrap").hidden = kind !== "php";
+  if (kind === "php" && !$("conf-version").options.length) $("conf-version").innerHTML = phpOptions(overview.settings.php);
+  const data = await invoke("conf", { section: confSection() });
+  $("conf-fields").innerHTML = data.fields.map((f) => `<label class="conf-field">
+      <span class="conf-key">${esc(f.key)}</span>
+      <input name="${esc(f.key)}" value="${esc(f.value)}" maxlength="64" spellcheck="false">
+      <span class="hint">${esc(t(CONF_HELP[f.key] || ""))} ${esc(t("Default: {value}", { value: f.default }))}</span>
+    </label>`).join("");
+  $("conf-extra").value = data.extra;
+  $("conf-extra").placeholder = { php: "opcache.enable = 1", mysql: "slow_query_log = 1", nginx: "proxy_buffer_size 16k;", apache: "LogLevel info" }[kind];
+}
+
+const reportError = (e) => say(String(e), "error");
+document.querySelectorAll('input[name="conf-kind"]').forEach((r) => r.addEventListener("change", () => refreshConfig().catch(reportError)));
+$("conf-version").addEventListener("change", () => refreshConfig().catch(reportError));
+$("tab-config").addEventListener("click", () => refreshConfig().catch(reportError));
+$("conf-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const values = {};
+  for (const input of $("conf-fields").querySelectorAll("input")) values[input.name] = input.value;
+  try {
+    const restart = await run(event.submitter, "set_conf", { section: confSection(), values, extra: $("conf-extra").value });
+    say(t("Settings saved."), "ok");
+    if (restart) {
+      await run(null, "restart", {}, t("Restarting with the new settings…"));
+      say(t("The services run with the new settings."), "ok");
+    }
+    refreshConfig();
+  } catch { /* message shown */ }
+});
+
+// ---------- Apps ----------
+
+let appList = [];
+
+async function refreshApps() {
+  appList = await invoke("apps");
+  $("apps").innerHTML = appList.map((a) => `<li class="app-card">
+      <div class="app-head"><span class="app-name">${esc(a.name)}</span><span class="badge">${esc(a.category)}</span></div>
+      <p class="app-desc">${esc(a.description)}</p>
+      <div class="app-foot"><span class="hint">${esc(t("Version {version}", { version: a.version }))}</span>
+        <button class="btn" type="button" data-app="${esc(a.id)}">${esc(t("Install"))}</button></div>
+    </li>`).join("");
+}
+
+async function openAppForm(id) {
+  const a = appList.find((x) => x.id === id);
+  if (!a) return;
+  const form = $("app-form");
+  form.dataset.app = id;
+  $("app-form-title").textContent = `${a.name} ${a.version}`;
+  const taken = new Set(overview.projects.map((p) => p.name));
+  let name = id;
+  for (let i = 2; taken.has(name); i++) name = `${id}-${i}`;
+  $("app-name").value = name;
+  $("app-php").innerHTML = `<option value="">${esc(t("Best fit"))}</option>` + phpOptions("");
+  for (const el of form.querySelectorAll("[data-admin]")) el.hidden = !a.admin;
+  $("app-title").value = a.name;
+  $("app-user").value = "admin";
+  $("app-email").value = `admin@${name}.slw`;
+  $("app-pass").value = await invoke("new_password");
+  form.hidden = false;
+  document.querySelector("main").scrollTo({ top: 0 });
+  $("app-name").focus();
+}
+
+let lastCreds = null;
+
+/** The credentials as plain text, the way they appear in the dialog. */
+function credentialsText(c) {
+  const line = (label, value) => `${label.padEnd(20)}: ${value === "" ? t("(empty)") : value}`;
+  return [
+    t("{app} is installed", { app: `${c.app} ${c.version}` }), "",
+    line(t("Site"), c.url), line(t("Admin page"), c.adminUrl),
+    ...(c.user ? [line(t("Administrator"), c.user), line(t("Password"), c.password), line(t("Email"), c.email)] : []),
+    ...(c.dbName ? [line(t("Database"), c.dbName)] : []),
+    line(t("Database server"), c.dbHost), line(t("Database user"), c.dbUser), line(t("Database password"), c.dbPassword),
+    line("PHP", versionLabel(c.php)), "",
+  ].join("\n");
+}
+
+$("app-save").addEventListener("click", (event) => {
+  if (lastCreds) run(event.currentTarget, "save_credentials", { project: lastCreds.project, text: credentialsText(lastCreds) }).catch(() => {});
+});
+
+$("app-newpass").addEventListener("click", async () => { $("app-pass").value = await invoke("new_password"); });
+$("app-cancel").addEventListener("click", () => { $("app-form").hidden = true; });
+$("app-name").addEventListener("input", () => { $("app-email").value = `admin@${$("app-name").value}.slw`; });
+
+listen("progress", (e) => {
+  const { pct, text } = e.payload;
+  const bar = $("app-bar");
+  if (pct === null || pct === undefined) bar.removeAttribute("value");
+  else bar.value = pct;
+  $("app-step").textContent = text;
+});
+
+function credential(label, value) {
+  const shown = value === "" ? t("(empty)") : value;
+  return `<div class="cred"><dt>${esc(label)}</dt><dd><code>${esc(shown)}</code>
+    ${value ? `<button class="icon-btn" type="button" data-copy="${esc(value)}" title="${esc(t("Copy"))}" aria-label="${esc(`${t("Copy")}: ${label}`)}">${icon("copy")}</button>` : ""}</dd></div>`;
+}
+
+$("app-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const form = event.target;
+  const controls = [...form.querySelectorAll("input, select, button")];
+  controls.forEach((c) => { c.disabled = true; });
+  $("app-bar").removeAttribute("value");
+  $("app-step").textContent = "";
+  $("app-progress").hidden = false;
+  try {
+    const c = await run(null, "install_app", {
+      id: form.dataset.app, name: $("app-name").value.trim(), title: $("app-title").value.trim(),
+      user: $("app-user").value.trim(), email: $("app-email").value.trim(), password: $("app-pass").value, php: $("app-php").value,
+    }, t("Installing {app}…", { app: $("app-form-title").textContent }));
+    form.hidden = true;
+    lastCreds = c;
+    const rows = [
+      credential(t("Site"), c.url), credential(t("Admin page"), c.adminUrl),
+      ...(c.user ? [credential(t("Administrator"), c.user), credential(t("Password"), c.password), credential(t("Email"), c.email)] : []),
+      ...(c.dbName ? [credential(t("Database"), c.dbName)] : []),
+      credential(t("Database server"), c.dbHost), credential(t("Database user"), c.dbUser), credential(t("Database password"), c.dbPassword),
+      credential("PHP", versionLabel(c.php)),
+    ];
+    $("app-dialog-title").textContent = t("{app} is installed", { app: `${c.app} ${c.version}` });
+    $("app-creds").innerHTML = rows.join("");
+    $("app-links").innerHTML = `<button class="btn" type="button" data-url="${esc(c.adminUrl)}">${icon("external")}${esc(t("Open the admin page"))}</button>
+        <button class="btn btn-quiet" type="button" data-url="${esc(c.url)}">${esc(t("Open the site"))}</button>
+        <button class="btn btn-quiet" type="button" data-folder="${esc(c.project)}">${icon("folder")}${esc(t("Open folder"))}</button>`;
+    $("app-dialog").showModal();
+    say(t("{app} is installed", { app: c.app }), "ok");
+    refreshOverview();
+  } catch { /* message shown, the form stays open */ }
+  finally {
+    controls.forEach((c) => { c.disabled = false; });
+    $("app-progress").hidden = true;
+  }
+});
+
+$("tab-apps").addEventListener("click", () => refreshApps().catch(reportError));
 
 $("tab-components").addEventListener("click", () => refreshComponents().catch((e) => say(String(e), "error")));
 
@@ -531,19 +743,6 @@ listen("changed", () => {
   refreshOverview();
   if (!$("view-components").hidden) refreshComponents();
 });
-// From the tray: "Options…" opens settings, "Quick app → X" opens the form with that template.
-listen("navigate", (e) => {
-  const { tab, quick } = e.payload;
-  if (tab) selectTab($(`tab-${tab}`));
-  if (quick) {
-    selectTab($("tab-overview"));
-    $("new-template").value = quick;
-    $("new-form").hidden = false;
-    updateNewForm();
-    $("new-name").focus();
-  }
-});
-
 let timer = null;
 function poll() {
   clearInterval(timer);

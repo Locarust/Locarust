@@ -2,20 +2,25 @@
 
 PHP ile proje geliştirenler için Rust ile yazılmış, ömür boyu ücretsiz ve açık kaynak (MIT) yerel geliştirme ortamı. Laragon, XAMPP ve WAMP'ın yaptığı işi lisans ücreti, açılır reklam ve internet doğrulaması olmadan yapar.
 
-[English](README.md)
+[English](README.md) · **[Kılavuz: neyin nereden yönetildiği](docs/GUIDE.md)** (İngilizce)
 
 ## İndir ve kur
 
-[Releases](https://github.com/slaweally/Locarust/releases/latest) sayfasından `Locarust-x.y.z-setup.exe` dosyasını indirip çalıştırın. Yönetici yetkisi gerekmez; varsayılan klasör `C:\Locarust`.
+[Releases](https://github.com/Megabre/Locarust/releases/latest) sayfasından `Locarust-x.y.z-setup.exe` dosyasını indirip çalıştırın. Yönetici yetkisi gerekmez; varsayılan klasör `C:\Locarust`.
 
 Paket **nginx**, **PHP** ve **MySQL 8.4** ile gelir. Apache, diğer PHP sürümleri, MariaDB, PostgreSQL, Redis, Memcached, Mailpit, Node.js, Python ve Go **Bileşenler** sekmesinden tek tıkla, resmi kaynağından indirilip SHA-256 ile doğrulanarak kurulur.
 
 ## Neler yapar
 
-- **Sürüm seçimi:** `bin\<servis>\<sürüm>` altındaki her klasör bir sürümdür; arayüzden ya da tepsi menüsünden seçilir, servisler yeni sürümle yeniden başlar.
+- **Sürüm seçimi:** `bin\<servis>\<sürüm>` altındaki her klasör bir sürümdür; Bileşenler sekmesinden seçilir, servisler yeni sürümle yeniden başlar. Tepside kısa, kendine ait bir menü kalır: durum, başlat/durdur ve siteleriniz.
 - **Proje başına PHP:** her proje kendi PHP sürümüyle, yan yana çalışabilir.
 - **Otomatik siteler:** `www` altındaki her klasör `http://<klasör>.slw` adresinde açılır (yerel HTTPS açıksa `https://` ile de). `public` klasörü varsa (Laravel, Symfony) site kökü odur.
 - **Hızlı uygulama:** WordPress, Laravel, Symfony, Drupal, CodeIgniter ve CakePHP. Çatının sürümünü ve PHP sürümünü siz seçersiniz; indirme ve Composer kurulumu ilerleme çubuğuyla izlenir. Veritabanı ve ayar dosyası hazırlanır.
+- **Uygulamalar:** WordPress, Joomla, MediaWiki, phpMyAdmin ve Adminer, Softaculous gibi tek seferde kurulur: kendi projesi, veritabanı ve yönetici hesabıyla; bilgiler kurulum sonunda gösterilir. Liste [`apps.json`](apps.json) dosyasında.
+- **Yapılandırma:** php.ini (PHP sürümü başına), MySQL, nginx ve Apache'nin temel ayarları bir formda; ayrıca serbest ek ayarlar.
+- **PHP eklentileri:** paketle gelen eklentiler açılıp kapatılır; isteğe bağlı ionCube Loader.
+- **İndirme deposu:** indirilen her bileşen, uygulama ve Composer paketi saklanır ve özetiyle doğrulanarak yeniden kullanılır.
+- **Proje silme:** dosyalar, veritabanı, hosts kaydı ve sertifika; her zaman önce yedek alınarak.
 - **Yedekleme:** proje dosyaları **ve** veritabanı tek zip'te; ayrıca tüm veritabanlarının tam yedeği. Geri yükleme var olan hiçbir proje veya veritabanının üzerine yazmaz.
 - **Çökmeye dayanıklı:**
   - Çöken servis otomatik yeniden başlatılır.
@@ -30,6 +35,10 @@ Paket **nginx**, **PHP** ve **MySQL 8.4** ile gelir. Apache, diğer PHP sürüml
 ## Çeviriler
 
 Çeviriler [`lang/`](lang) klasöründe, her dil için bir JSON dosyası. `en.json`'u kopyalayın, değerleri çevirin ve pull request gönderin. Eksik kalan cümleler İngilizce görünür; yarım çeviri de kabul. Ayrıntılar: [lang/README.md](lang/README.md).
+
+## Sponsor
+
+Locarust, [Megabre](https://www.megabre.com) sponsorluğunda geliştirilmektedir.
 
 ## Lisans
 

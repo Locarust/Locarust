@@ -44,6 +44,6 @@ $hash = (Get-FileHash $setup -Algorithm SHA256).Hash.ToLower()
 if ($Publish) {
     $notes = Join-Path $dist 'notes.md'
     if (-not (Test-Path $notes)) { throw "Release notes missing: $notes" }
-    gh release create "v$version" $setup --repo slaweally/Locarust --title "Locarust v$version" --notes-file $notes
+    gh release create "v$version" $setup --repo Megabre/Locarust --title "Locarust v$version" --notes-file $notes
     if ($LASTEXITCODE -ne 0) { throw 'gh release create failed' }
 }

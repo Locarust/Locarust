@@ -1,0 +1,210 @@
+# Locarust guide
+
+How Locarust works and where each thing is managed. Written for people using Locarust and for AI assistants helping them: if you are an agent, read [For AI assistants](#for-ai-assistants) before suggesting any change.
+
+Locarust is a local web server stack for Windows (nginx or Apache, PHP, MySQL/MariaDB, PostgreSQL, Redis, Memcached, Mailpit) with a desktop window and a tray icon. Everything lives in one folder, `C:\Locarust` by default.
+
+- [Folders](#folders)
+- [The window](#the-window)
+- [Where is it managed?](#where-is-it-managed)
+- [Generated files and your own files](#generated-files-and-your-own-files)
+- [Projects and addresses](#projects-and-addresses)
+- [Databases](#databases)
+- [Ports](#ports)
+- [Apps and Quick app](#apps-and-quick-app)
+- [Components and the download cache](#components-and-the-download-cache)
+- [Command line](#command-line)
+- [Local HTTPS](#local-https)
+- [Backups](#backups)
+- [Updates and languages](#updates-and-languages)
+- [Troubleshooting](#troubleshooting)
+- [For AI assistants](#for-ai-assistants)
+- [Source code map](#source-code-map)
+
+## Folders
+
+| Path | What it holds | Who writes it |
+|---|---|---|
+| `locarust.exe` | The program | Installer / updater |
+| `locarust.json` | All settings (versions, ports, languages, per-project PHP, basic config values, profiles) | Locarust; change it from the window |
+| `bin\<service>\<version>\` | One folder per installed version: `bin\php\php-8.5.13-nts-Win32-vs17-x64`, `bin\mysql\mysql-8.4.3-winx64`… | Installer and the Components tab |
+| `bin\shims\` | `php.cmd`, `composer.cmd`, `mysql.cmd`, `node.cmd`… pointing to the selected versions | Locarust |
+| `bin\composer\composer.phar` | Composer, downloaded on first use and checked against its published hash | Locarust |
+| `www\<project>\` | Your projects; every folder is a site | You |
+| `www\<project>\locarust.txt` | The project's address, folder, PHP version and database details (blocked from the browser, kept out of git) | Locarust |
+| `data\mysql-8.4\`, `data\mariadb-11.4\` | Database files, one folder per major.minor line | MySQL / MariaDB |
+| `data\postgresql-<major>\`, `data\redis\`, `data\mailpit\` | Data of the other services | The services |
+| `backups\` | Backup zips | Locarust |
+| `cache\` | Downloaded archives and Composer packages, reused instead of downloaded again | Locarust |
+| `etc\` | Generated config files and **your own** `custom.*` files (see below) | Both |
+| `etc\sites\<project>.<nginx|apache>.conf` | Your hand-written web server config for one project | You |
+| `etc\ssl\` | The local certificate authority and per-project certificates | Locarust |
+| `etc\lang\`, `etc\catalog.json`, `etc\apps.json` | Fresh copies of translations and catalogs from GitHub | Locarust |
+| `logs\` | Service logs (see [Troubleshooting](#troubleshooting)) | The services |
+| `temp\` | Temporary files, PHP sessions, uploads, opcache file cache | The services |
+
+Uninstalling never deletes `www`, `data`, `backups` or `etc`. Updates never touch them either.
+
+## The window
+
+| Tab | What you do there |
+|---|---|
+| **Overview** | Start/stop everything (top right). Each service plate shows version, port and state, with restart/stop buttons (Mailpit also opens its inbox). The projects table: open, folder, backup and the settings row (PHP version, database create/delete, per-project web server config, **delete project**). **New project** creates a blank PHP project or a Quick app. |
+| **Apps** | One-click applications (WordPress, Joomla, MediaWiki, phpMyAdmin, Adminer). After installing, a dialog shows the address, administrator and database details, with **Save as .txt**. |
+| **Configuration** | Everyday settings of PHP (per version), MySQL, nginx and Apache in a form, plus free “additional directives”. Buttons to open your own `custom.*` files in Notepad. |
+| **Backups** | Back up all databases; restore any backup. |
+| **Components** | Install, select, remove versions of every service; turn optional services on and off; PHP extensions (including the optional ionCube Loader); open each component's folder. |
+| **Settings** | Language, web server (nginx or Apache), ports, startup options, local HTTPS, command line (PATH), profiles, updates, download cache, folders. |
+
+The **tray icon** has a short menu: status, open the window, start/stop/restart, the list of sites and quit. Closing the window only hides it; quit from the tray.
+
+## Where is it managed?
+
+| I want to… | In the window | Behind it |
+|---|---|---|
+| Switch nginx ↔ Apache | Settings → Web server, or Components → “Make it the web server” | `locarust.json` → `web` |
+| Use another PHP / MySQL / … version | Components → Use | `locarust.json` → `php`, `mysql`… |
+| Run one project on another PHP version | Overview → project settings → PHP | `locarust.json` → `projects.<name>.php` |
+| Change memory_limit, upload size, timezone… | Configuration → PHP (pick the version) | `locarust.json` → `conf["php:<version>"]` |
+| Tune MySQL (buffer pool, max connections…) | Configuration → MySQL | `locarust.json` → `conf.mysql` |
+| Upload limit / timeouts / gzip of the web server | Configuration → Nginx or Apache | `locarust.json` → `conf.nginx`, `conf.apache` |
+| Anything not in those forms | Configuration → “Additional directives”, or your own file | `conf.<section>.extra`, or `etc\php\custom.ini`, `etc\mysql\custom.ini`, `etc\nginx\custom.conf`, `etc\apache\custom.conf` |
+| A special server block for one project | Overview → project settings → “Edit in Notepad” | `etc\sites\<project>.<web>.conf` |
+| Enable a PHP extension or ionCube | Components → PHP → Extensions | `locarust.json` → `php_ext` |
+| Change a port | Settings → Ports | `locarust.json` → `port`, `db_port`… |
+| Start services with Locarust / with Windows | Settings → Startup | `autostart` / the Windows Run key |
+| Use php, composer, mysql… in any terminal | Settings → Command line | `bin\shims` on the user PATH |
+| Fix `<project>.slw` not opening | Overview → “Sync the hosts file” | `C:\Windows\System32\drivers\etc\hosts` (lines tagged `# locarust`) |
+| Delete a project | Overview → project settings → Delete project | Backup first, then folder, database, hosts entry, certificate |
+
+After saving in Configuration, running services restart automatically. After editing a `custom.*` file yourself, press **Apply** (Configuration tab).
+
+## Generated files and your own files
+
+Locarust **regenerates** these on every start; edits made in them are lost:
+
+| Generated (do not edit) | Put your changes in |
+|---|---|
+| `etc\nginx\nginx.conf` | Configuration → Nginx, `etc\nginx\custom.conf`, or `etc\sites\<project>.nginx.conf` |
+| `etc\apache\httpd.conf` | Configuration → Apache, `etc\apache\custom.conf`, or `etc\sites\<project>.apache.conf` |
+| `etc\php\<version>.ini` | Configuration → PHP, or `etc\php\custom.ini` (applies to every PHP version) |
+| `etc\mysql\my.ini` | Configuration → MySQL, or `etc\mysql\custom.ini` |
+
+Order inside each generated file: Locarust's base settings → the Configuration form values → its additional directives → your `custom.*` file. Later values win, so your own file always has the last word.
+
+Each `etc\php\<version>.ini` starts from that PHP's `php.ini-development`, sets paths, the extensions you enabled, the Mailpit mail settings (when Mailpit is on) and its own opcache id.
+
+## Projects and addresses
+
+- Every valid folder in `www` is a project. Names: lowercase letters, digits and hyphens (`my-shop`), up to 63 characters.
+- Address: `http://<project>.slw` (plus the port when it is not 80, e.g. `http://blog.slw:8080`). Subdomains work too: `*.blog.slw`.
+- `http://localhost` lists the `www` folder and its contents, like XAMPP/WAMP; `http://localhost/<project>/` runs PHP there (with the default PHP version). Unknown `.slw` names answer 404.
+- Document root: the project's `public` folder (Laravel, Symfony), `web` (Drupal) or `webroot` (CakePHP) when it contains `index.php`, otherwise the project folder itself.
+- The hosts file is edited only through a single Windows admin prompt, only on lines tagged `# locarust`; a backup is kept as `hosts.locarust.bak` next to it.
+- Files starting with a dot and `locarust.txt` are never served.
+
+## Databases
+
+| | MySQL / MariaDB | PostgreSQL |
+|---|---|---|
+| Host | `127.0.0.1` | `127.0.0.1` |
+| Port | 3306 (Settings → Ports) | 5432 |
+| User | `root` | `postgres` |
+| Password | empty | none (trust, local only) |
+
+- A project's database has the project's name with `-` turned into `_` (`my-shop` → `my_shop`).
+- MySQL/MariaDB data lives in `data\<engine>-<major.minor>`: upgrading 8.4.3 → 8.4.5 keeps the data, switching 8.0 ↔ 8.4 uses a separate folder (their files are not compatible).
+- Locarust never kills a database: it always asks for a clean shutdown first.
+
+## Ports
+
+| Setting | Default | Used by |
+|---|---|---|
+| `port` | 80 | Web server (http) |
+| `https_port` | 443 | Web server (https, when local HTTPS is on) |
+| `php_port` | 9100 | PHP FastCGI: 4 workers per PHP version (9100–9103, next version 9104–9107…) |
+| `db_port` | 3306 | MySQL / MariaDB |
+| `pg_port` | 5432 | PostgreSQL |
+| `redis_port` | 6379 | Redis |
+| `memcached_port` | 11211 | Memcached |
+| `mail_port` / `smtp_port` | 8025 / 1025 | Mailpit inbox / SMTP (PHP's `mail()` goes there) |
+
+All services listen on `127.0.0.1` only. If a port is taken (Laragon, XAMPP, IIS, Skype…), Locarust refuses to start and names the port; change it in Settings → Ports.
+
+## Apps and Quick app
+
+- **Apps tab:** complete applications from [`apps.json`](../apps.json). Each gets its own project, database and administrator account; the credentials appear in a dialog (Save as .txt) and are also written to the project's `locarust.txt`. phpMyAdmin and Adminer sign in to Locarust's MySQL as root automatically. If an app needs a PHP version range (phpMyAdmin: up to 8.3), the best installed match is picked or you are told what to install.
+- **Quick app (Overview → New project):** framework skeletons through Composer (Laravel, Symfony, Drupal, CodeIgniter, CakePHP) or WordPress, with the version and PHP version you choose; output is logged to `logs\quickapp.log`.
+
+## Components and the download cache
+
+- [`catalog.json`](../catalog.json) lists every downloadable version with its official URL and SHA-256. “Refresh catalog” pulls the newest list (and `apps.json`) from GitHub.
+- Every download is kept in `cache\` and checked against its SHA-256 before reuse. Settings → Download cache shows the size and empties it.
+- ionCube Loader comes from ionCube's official site (they publish no checksum) and is copied into each PHP version's `ext` folder.
+
+## Command line
+
+Settings → Command line adds `bin\shims` to the **user** PATH once: `php`, `composer`, `mysql`, `mysqldump`, `psql`, `pg_dump`, `redis-cli`, `node`, `npm`, `npx`, `python`, `go`… always point to the versions selected in Locarust. “Open terminal” starts a window in `www` with the shims first on PATH.
+
+## Local HTTPS
+
+Settings → Local HTTPS creates a local certificate authority (`etc\ssl\ca.crt`) and a certificate per project; Windows asks once to trust it (user store, no admin rights). Projects then also open at `https://<project>.slw`. Firefox: set `security.enterprise_roots.enabled` to true in `about:config`.
+
+## Backups
+
+- Project backup: `backups\<project>_<time>.zip` with the project folder and `database.sql` (when the database exists and MySQL runs). `node_modules` is skipped.
+- Database backup: `backups\_databases_<time>.zip`, one `.sql` per database.
+- Restoring never overwrites an existing project or database; existing ones are skipped or reported.
+- Deleting a project or a project's database always takes a backup first.
+
+## Updates and languages
+
+- Locarust checks GitHub Releases of `Megabre/Locarust` at start and every hour; the band shows “Update” when a new version exists. The installer is verified against GitHub's SHA-256 digest before it runs.
+- Languages are JSON files in [`lang/`](../lang); missing sentences show in English. See [lang/README.md](../lang/README.md).
+
+## Troubleshooting
+
+| Symptom | Look at | Usual cause / fix |
+|---|---|---|
+| “Port N is used by another program” | — | Laragon/XAMPP/IIS running. Stop it or change the port in Settings → Ports. |
+| A service plate stays red / “crashed 3 times” | `logs\<service>.log`, `logs\nginx-error.log`, `logs\apache-error.log`, `logs\mysql-error.log`, `logs\php-error.log`, `logs\postgresql.log` | Read the last lines; often a bad line in a `custom.*` file or Additional directives. |
+| nginx/Apache “config error” when saving | The message itself | A typo in Additional directives or `etc\sites\*.conf`. Fix it and press Apply. |
+| `<project>.slw` does not open | hosts file | Press “Sync the hosts file” and accept the admin prompt; antivirus can block it. |
+| Quick app or app install fails | `logs\quickapp.log` | Network, or a PHP version the framework does not support. |
+| PHP exits right after start | `logs\php-error.log` | A wrong extension or ini line. Each install has its own opcache id, so another Locarust/Laragon running the same PHP build no longer conflicts. |
+| Windows SmartScreen warns about the installer | — | The installer is not code-signed yet: “More info → Run anyway”. |
+
+## For AI assistants
+
+When you help someone with Locarust:
+
+1. **Never edit generated files** (`etc\nginx\nginx.conf`, `etc\apache\httpd.conf`, `etc\php\<version>.ini`, `etc\mysql\my.ini`): they are rewritten on every start. Use the Configuration tab, the `custom.*` files or `etc\sites\<project>.<web>.conf`, then press Apply.
+2. **Prefer the window over editing `locarust.json`.** If you must edit it, close Locarust first (it writes the file on every change) and keep valid JSON.
+3. **Never kill `mysqld.exe` / `mariadbd.exe`**; stop services from the window (clean shutdown) — killing corrupts InnoDB tables.
+4. **Database access:** host `127.0.0.1`, port from Settings → Ports (default 3306), user `root`, empty password; database name = project name with `-` → `_`.
+5. **Addresses:** `http://<project>.slw[:port]`, or `http://localhost[:port]/<project>/`. Don't tell users to edit the hosts file by hand; use “Sync the hosts file”.
+6. **PHP version per project** is set in the project's settings row, not by changing PATH.
+7. **Use the shims** (`php`, `composer`, `mysql`…) for command-line work so the versions match what the site runs.
+8. Locarust only manages processes inside its own folder; never stop other programs (Laragon, XAMPP) on the user's behalf without asking.
+9. Logs are in `logs\`; read them before guessing.
+
+Working on Locarust's source code? See [AGENTS.md](../AGENTS.md).
+
+## Source code map
+
+| File | Responsibility |
+|---|---|
+| `src/main.rs` | Window commands (Tauri), tray, update and language startup |
+| `src/core.rs` | Settings, projects, hosts, nginx config, php.ini, the process supervisor (`Stack`) |
+| `src/services.rs` | Apache, PostgreSQL, Redis, Memcached, Mailpit, ionCube, shims/PATH/terminal |
+| `src/mysql.rs` | MySQL/MariaDB data folder, my.ini, clean shutdown, SQL and dumps |
+| `src/apps.rs` + `apps.json` | Apps tab installers |
+| `src/quickapp.rs` | Quick app (Composer skeletons, WordPress) |
+| `src/catalog.rs` + `catalog.json` | Component catalog and installer |
+| `src/cache.rs` | Download cache and progress |
+| `src/backup.rs` | Backups and restore |
+| `src/ssl.rs` | Local certificate authority |
+| `src/update.rs` | GitHub Releases updater |
+| `src/i18n.rs` + `lang/` | Translations |
+| `src/win.rs` | Windows API (Job Object, processes, registry) |
+| `ui/` | The window (plain HTML/CSS/JS) |

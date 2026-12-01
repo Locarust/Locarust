@@ -7,7 +7,7 @@ use crate::core::{hidden, version_key};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-const REPO: &str = "slaweally/Locarust";
+const REPO: &str = "Megabre/Locarust";
 pub const CURRENT: &str = env!("CARGO_PKG_VERSION");
 
 #[derive(Clone)]

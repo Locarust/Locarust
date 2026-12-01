@@ -38,7 +38,7 @@ fn log_to(cmd: &mut Command, home: &Path, name: &str) {
 
 const APACHE_MODULES: &[&str] = &[
     "access_compat", "actions", "alias", "auth_basic", "authn_core", "authn_file", "authz_core",
-    "authz_groupfile", "authz_host", "authz_user", "deflate", "dir", "env", "expires", "filter",
+    "authz_groupfile", "authz_host", "authz_user", "autoindex", "deflate", "dir", "env", "expires", "filter",
     "headers", "include", "lbmethod_byrequests", "log_config", "mime", "negotiation", "proxy",
     "proxy_balancer", "proxy_fcgi", "rewrite", "setenvif", "slotmem_shm", "socache_shmcb", "ssl",
 ];
@@ -87,7 +87,7 @@ pub fn apache_conf(home: &Path, settings: &Settings) -> String {
         .collect();
     let balancers: String = (0..pools.len())
         .map(|i| {
-            let members: String = pool_ports(i).map(|p| format!("    BalancerMember \"fcgi://127.0.0.1:{p}\"\n")).collect();
+            let members: String = pool_ports(settings.php_port, i).map(|p| format!("    BalancerMember \"fcgi://127.0.0.1:{p}\"\n")).collect();
             format!("<Proxy \"balancer://php{i}/\">\n{members}</Proxy>\n")
         })
         .collect();
@@ -142,15 +142,31 @@ CustomLog "{logs}/apache-access.log" common
 
 {balancers}
 <VirtualHost 127.0.0.1:{port}>
-    ServerName localhost
+    ServerName default.invalid
     DocumentRoot "{empty}"
 </VirtualHost>
+# http://localhost lists the www folder, like XAMPP/WAMP; localhost/<project>/ runs PHP (default version).
+<VirtualHost 127.0.0.1:{port}>
+    ServerName localhost
+    ServerAlias 127.0.0.1
+    DocumentRoot "{www}"
+    <Directory "{www}">
+        Options Indexes FollowSymLinks
+        AllowOverride All
+        Require all granted
+    </Directory>
+    <FilesMatch "\.php$">
+        SetHandler "proxy:balancer://php0/"
+    </FilesMatch>
+</VirtualHost>
 {https}{sites}
-Include "{custom}"
+{basics}Include "{custom}"
 "#,
+        basics = settings.render_conf("apache"),
         root = slash(&dir),
         logs = slash(&home.join("logs")),
         empty = slash(&home.join("temp")),
+        www = slash(&home.join("www")),
     )
 }
 
@@ -300,6 +316,42 @@ pub fn php_mail_ini(settings: &Settings) -> String {
         return String::new();
     }
     format!("SMTP = 127.0.0.1\nsmtp_port = {}\nsendmail_from = locarust@localhost\n", settings.smtp_port)
+}
+
+// ---------- ionCube Loader ----------
+
+/// "php-8.4.28-nts-Win32-vs17-x64" -> "ioncube_loader_win_8.4.dll"
+pub fn ioncube_dll(php_folder: &str) -> String {
+    let key = version_key(php_folder);
+    format!("ioncube_loader_win_{}.{}.dll", key.first().unwrap_or(&0), key.get(1).unwrap_or(&0))
+}
+
+/// Puts the ionCube Loader for this PHP version into its ext folder, taken from the official
+/// loader package (kept in the download cache). The package follows the PHP build: NTS or TS, vs16/vs17.
+pub fn ensure_ioncube(home: &Path, php_folder: &str) -> Result<(), String> {
+    let dll = ioncube_dll(php_folder);
+    let ext = home.join("bin/php").join(php_folder).join("ext");
+    if ext.join(&dll).is_file() {
+        return Ok(());
+    }
+    let vc = php_folder.split('-').find(|p| p.starts_with("vs")).map(|p| p.replacen("vs", "vc", 1)).unwrap_or_else(|| "vc17".into());
+    let nts = if php_folder.contains("-nts-") { "nonts_" } else { "" };
+    let package = format!("ioncube_loaders_win_{nts}{vc}_x86-64.zip");
+    let url = format!("https://downloads.ioncube.com/loader_downloads/{package}");
+    // ponytail: ionCube publishes no checksums; the package comes over HTTPS from its official host only.
+    let zip = crate::cache::fetch(home, &url, &package, None, "ionCube Loader", &|_, _| {})?;
+    let work = home.join("temp").join("ioncube");
+    let _ = fs::remove_dir_all(&work);
+    fs::create_dir_all(&work).map_err(|e| e.to_string())?;
+    let _ = Command::new(crate::update::system32("tar.exe")).arg("-x").arg("-f").arg(&zip).arg("-C").arg(&work).output();
+    let found = work.join("ioncube").join(&dll);
+    let result = if found.is_file() {
+        fs::copy(&found, ext.join(&dll)).map(|_| ()).map_err(|e| e.to_string())
+    } else {
+        Err(t!("ionCube has no loader for {version} yet.", version = php_folder))
+    };
+    let _ = fs::remove_dir_all(&work);
+    result
 }
 
 // ---------- command line: shims, PATH, terminal ----------

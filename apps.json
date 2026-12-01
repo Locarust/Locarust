@@ -1,0 +1,60 @@
+{
+  "updated": "2026-12-02",
+  "apps": [
+    {
+      "id": "wordpress", "name": "WordPress", "category": "CMS", "version": "7.1.5",
+      "url": "https://wordpress.org/wordpress-7.1.5.zip",
+      "sha256": "cd44160a3fcce179fe170331132fcfc05e84e2f9284e2aad38df2aea6edaeab1",
+      "root": "wordpress", "installer": "wordpress", "db": true, "admin": "/wp-admin/",
+      "home": "https://wordpress.org",
+      "description": {
+        "en": "The most used website and blog platform, with thousands of themes and plugins.",
+        "tr": "Binlerce tema ve eklentiyle en çok kullanılan web sitesi ve blog platformu."
+      }
+    },
+    {
+      "id": "joomla", "name": "Joomla", "category": "CMS", "version": "6.2.2",
+      "url": "https://github.com/joomla/joomla-cms/releases/download/6.2.2/Joomla_6.2.2-Stable-Full_Package.zip",
+      "sha256": "1866010a481cd5c089ab14c839849dcc345427343f0b372ad402a92a23ef6263",
+      "root": "", "installer": "joomla", "db": true, "admin": "/administrator/", "php_min": "8.3",
+      "home": "https://www.joomla.org",
+      "description": {
+        "en": "Content management system for multilingual sites, portals and intranets.",
+        "tr": "Çok dilli siteler, portallar ve intranetler için içerik yönetim sistemi."
+      }
+    },
+    {
+      "id": "mediawiki", "name": "MediaWiki", "category": "Wiki", "version": "1.47.0",
+      "url": "https://releases.wikimedia.org/mediawiki/1.47/mediawiki-1.47.0.tar.gz",
+      "sha256": "28b4b22324e3104bf066debcd59ca81c7d486644c9aa88e746936a7509722879",
+      "root": "mediawiki-1.47.0", "installer": "mediawiki", "db": true, "admin": "/index.php/Special:UserLogin", "php_min": "8.2",
+      "home": "https://www.mediawiki.org",
+      "description": {
+        "en": "The wiki software behind Wikipedia, for documentation and knowledge bases.",
+        "tr": "Wikipedia'nın altyapısı; dokümantasyon ve bilgi bankaları için wiki yazılımı."
+      }
+    },
+    {
+      "id": "phpmyadmin", "name": "phpMyAdmin", "category": "Database", "version": "5.2.3",
+      "url": "https://files.phpmyadmin.net/phpMyAdmin/5.2.3/phpMyAdmin-5.2.3-all-languages.zip",
+      "sha256": "2d2e13c735366d318425c78e4ee2cc8fc648d77faba3ddea2cd516e43885733f",
+      "root": "phpMyAdmin-5.2.3-all-languages", "installer": "phpmyadmin", "db": false, "admin": "/", "php_max": "8.3",
+      "home": "https://www.phpmyadmin.net",
+      "description": {
+        "en": "Manage MySQL and MariaDB databases in the browser. Signs in to Locarust's server automatically.",
+        "tr": "MySQL ve MariaDB veritabanlarını tarayıcıdan yönetin. Locarust sunucusuna kendiliğinden giriş yapar."
+      }
+    },
+    {
+      "id": "adminer", "name": "Adminer", "category": "Database", "version": "6.3.1",
+      "url": "https://github.com/vrana/adminer/releases/download/v6.3.1/adminer-6.3.1.php",
+      "sha256": "a9aed04e4e68c4e46283804a69ee70cad4fbf23203b46470b760868b2fd9bd76",
+      "root": "", "installer": "adminer", "db": false, "admin": "/",
+      "home": "https://www.adminer.org",
+      "description": {
+        "en": "A single-file database manager for MySQL, MariaDB and PostgreSQL. Signs in automatically.",
+        "tr": "MySQL, MariaDB ve PostgreSQL için tek dosyalık veritabanı yöneticisi. Kendiliğinden giriş yapar."
+      }
+    }
+  ]
+}

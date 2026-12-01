@@ -11,9 +11,9 @@ AppName=Locarust
 AppVersion={#AppVersion}
 AppVerName=Locarust {#AppVersion}
 AppPublisher=slaweally
-AppPublisherURL=https://github.com/slaweally/Locarust
-AppSupportURL=https://github.com/slaweally/Locarust/issues
-AppUpdatesURL=https://github.com/slaweally/Locarust/releases
+AppPublisherURL=https://github.com/Megabre/Locarust
+AppSupportURL=https://github.com/Megabre/Locarust/issues
+AppUpdatesURL=https://github.com/Megabre/Locarust/releases
 ; nginx and PostgreSQL break on paths with spaces or non-ASCII characters; a plain path at the root.
 DefaultDirName={sd}\Locarust
 DisableProgramGroupPage=yes

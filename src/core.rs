@@ -12,14 +12,13 @@ use crate::win::Job;
 
 pub const TLD: &str = "slw";
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-// Starts at 9100 so it never clashes with Laragon/XAMPP on 9000.
+// The pools start at the php_port setting (9100 by default, clear of Laragon/XAMPP on 9000).
 // On Windows php-cgi serves one request at a time; several run so an app calling itself cannot deadlock.
-pub const PHP_BASE_PORT: u16 = 9100;
 pub const PHP_WORKERS: u16 = 4;
 
 /// Each PHP version is its own pool: pool 0 is 9100-9103, pool 1 is 9104-9107...
-pub(crate) fn pool_ports(index: usize) -> std::ops::Range<u16> {
-    let start = PHP_BASE_PORT + index as u16 * PHP_WORKERS;
+pub(crate) fn pool_ports(base: u16, index: usize) -> std::ops::Range<u16> {
+    let start = base + index as u16 * PHP_WORKERS;
     start..start + PHP_WORKERS
 }
 const PHP_EXTENSIONS: &[&str] = &[
@@ -123,7 +122,37 @@ pub const PORTS: &[(&str, u16)] = &[
     ("mail_port", 8025),
     ("smtp_port", 1025),
     ("https_port", 443),
+    ("php_port", 9100),
 ];
+
+/// Basic settings editable in the window: (section, key, default). "php" is stored per PHP
+/// version as "php:<folder>"; every section also takes free "extra" lines appended as written.
+pub const CONF_FIELDS: &[(&str, &str, &str)] = &[
+    ("php", "memory_limit", "512M"),
+    ("php", "max_execution_time", "300"),
+    ("php", "max_input_time", "60"),
+    ("php", "max_input_vars", "3000"),
+    ("php", "post_max_size", "128M"),
+    ("php", "upload_max_filesize", "128M"),
+    ("php", "date.timezone", "UTC"),
+    ("php", "display_errors", "On"),
+    ("mysql", "max_connections", "151"),
+    ("mysql", "innodb_buffer_pool_size", "256M"),
+    ("mysql", "max_allowed_packet", "256M"),
+    ("mysql", "wait_timeout", "28800"),
+    ("nginx", "client_max_body_size", "128m"),
+    ("nginx", "fastcgi_read_timeout", "300"),
+    ("nginx", "keepalive_timeout", "65"),
+    ("nginx", "gzip", "on"),
+    ("apache", "Timeout", "300"),
+    ("apache", "KeepAliveTimeout", "5"),
+    ("apache", "LimitRequestBody", "0"),
+];
+
+/// A value that goes into a config line: no quotes, comment or line break characters.
+pub fn valid_conf_value(v: &str) -> bool {
+    !v.is_empty() && v.len() <= 64 && v.bytes().all(|b| b.is_ascii_alphanumeric() || b"._:/+-".contains(&b))
+}
 
 #[derive(Clone, PartialEq, Default)]
 pub struct Settings {
@@ -155,12 +184,16 @@ pub struct Settings {
     /// Local HTTPS (site certificates signed by the local CA).
     pub ssl: bool,
     pub https_port: u16,
+    /// First FastCGI port of the PHP pools.
+    pub php_port: u16,
     /// PHP extension choices (differences from the default list): extension -> on.
     pub php_ext: BTreeMap<String, bool>,
     /// Projects that run a PHP version other than the default: project -> version folder.
     pub project_php: BTreeMap<String, String>,
     /// Saved version sets: profile -> (service -> version, "web" -> server).
     pub profiles: BTreeMap<String, BTreeMap<String, String>>,
+    /// Basic settings that differ from CONF_FIELDS defaults, plus "extra": section -> key -> value.
+    pub conf: BTreeMap<String, BTreeMap<String, String>>,
 }
 
 impl Settings {
@@ -210,6 +243,7 @@ impl Settings {
             "mail_port" => self.mail_port,
             "smtp_port" => self.smtp_port,
             "https_port" => self.https_port,
+            "php_port" => self.php_port,
             _ => 0,
         }
     }
@@ -224,6 +258,7 @@ impl Settings {
             "mail_port" => &mut self.mail_port,
             "smtp_port" => &mut self.smtp_port,
             "https_port" => &mut self.https_port,
+            "php_port" => &mut self.php_port,
             _ => return,
         };
         if value != 0 {
@@ -271,6 +306,7 @@ impl Settings {
             })
             .unwrap_or_default();
         s.profiles = serde_json::from_value(json["profiles"].clone()).unwrap_or_default();
+        s.conf = serde_json::from_value(json["conf"].clone()).unwrap_or_default();
         s
     }
 
@@ -291,6 +327,7 @@ impl Settings {
             self.project_php.iter().map(|(k, v)| (k.clone(), serde_json::json!({ "php": v }))).collect();
         map.insert("projects".into(), projects.into());
         map.insert("profiles".into(), serde_json::to_value(&self.profiles).unwrap_or_default());
+        map.insert("conf".into(), serde_json::to_value(&self.conf).unwrap_or_default());
         map.into()
     }
 
@@ -346,6 +383,42 @@ impl Settings {
             (false, 80, _) => format!("http://{project}.{TLD}/"),
             (false, p, _) => format!("http://{project}.{TLD}:{p}/"),
         }
+    }
+
+    /// A section's fields with their values (saved or default): (key, value, default).
+    pub fn conf_values(&self, section: &str) -> Vec<(&'static str, String, &'static str)> {
+        let kind = section.split(':').next().unwrap_or_default();
+        let saved = self.conf.get(section);
+        CONF_FIELDS
+            .iter()
+            .filter(|(s, ..)| *s == kind)
+            .map(|(_, key, default)| (*key, saved.and_then(|m| m.get(*key)).cloned().unwrap_or_else(|| default.to_string()), *default))
+            .collect()
+    }
+
+    pub fn conf_extra(&self, section: &str) -> &str {
+        self.conf.get(section).and_then(|m| m.get("extra")).map(String::as_str).unwrap_or_default()
+    }
+
+    /// The section's lines in its own syntax, ready to be written into the generated config.
+    pub fn render_conf(&self, section: &str) -> String {
+        let kind = section.split(':').next().unwrap_or_default();
+        let mut out: String = self
+            .conf_values(section)
+            .into_iter()
+            .map(|(k, v, _)| match kind {
+                "php" => format!("{k} = {v}\n"),
+                "mysql" => format!("{k}={v}\n"),
+                "nginx" => format!("    {k} {v};\n"),
+                _ => format!("{k} {v}\n"),
+            })
+            .collect();
+        let extra = self.conf_extra(section).trim();
+        if !extra.is_empty() {
+            out.push_str(extra);
+            out.push('\n');
+        }
+        out
     }
 
     /// The project's PHP pool (nginx upstream / Apache balancer number).
@@ -708,7 +781,7 @@ fn nginx_conf(home: &Path, nginx_dir: &Path, settings: &Settings) -> String {
     let pools = settings.php_pools(home);
     let upstream: String = (0..pools.len())
         .map(|i| {
-            let servers: String = pool_ports(i).map(|p| format!("        server 127.0.0.1:{p};\n")).collect();
+            let servers: String = pool_ports(settings.php_port, i).map(|p| format!("        server 127.0.0.1:{p};\n")).collect();
             format!("    upstream php{i} {{\n{servers}    }}\n")
         })
         .collect();
@@ -731,6 +804,8 @@ fn nginx_conf(home: &Path, nginx_dir: &Path, settings: &Settings) -> String {
         String::new()
     };
     let custom = slash(&home.join("etc/nginx/custom.conf"));
+    let basics = settings.render_conf("nginx");
+    let www = slash(&home.join("www"));
     format!(
         r#"# Regenerated by Locarust on every start. Global changes: etc/nginx/custom.conf,
 # per project: etc/sites/<project>.nginx.conf
@@ -744,13 +819,29 @@ http {{
     default_type application/octet-stream;
     access_log logs/nginx-access.log;
     server_names_hash_bucket_size 128;
-    client_max_body_size 128m;
-    include "{custom}";
+{basics}    include "{custom}";
 
 {upstream}
     server {{
         listen 127.0.0.1:{port} default_server;
 {default_ssl}        return 404;
+    }}
+
+    # http://localhost lists the www folder, like XAMPP/WAMP; localhost/<project>/ runs PHP (default version).
+    server {{
+        listen 127.0.0.1:{port};
+        server_name localhost 127.0.0.1;
+        root "{www}";
+        index index.php index.html;
+        autoindex on;
+        location ~ /\.(?!well-known) {{ deny all; }}
+        location ~* /locarust\.txt$ {{ deny all; }}
+        location ~ \.php$ {{
+            try_files $uri =404;
+            include "{conf}/fastcgi_params";
+            fastcgi_param SCRIPT_FILENAME $document_root$fastcgi_script_name;
+            fastcgi_pass php0;
+        }}
     }}
 {sites}}}
 "#
@@ -794,21 +885,35 @@ pub(crate) fn php_ini(home: &Path, php_dir: &Path, version: &str, settings: &Set
     let ext = php_dir.join("ext");
     let temp = slash(&home.join("temp"));
     let log = slash(&home.join("logs/php-error.log"));
+    let cache_id = {
+        use std::hash::{Hash, Hasher};
+        let mut h = std::collections::hash_map::DefaultHasher::new();
+        home.to_string_lossy().to_lowercase().hash(&mut h);
+        format!("locarust{:x}", h.finish())
+    };
+    io(fs::create_dir_all(home.join("temp/opcache")), &home.join("temp/opcache"))?;
     ini.push_str(&format!(
         r#"
 ; --- Locarust: regenerated on every start; put your changes in etc/php/custom.ini ---
 extension_dir = "{}"
-memory_limit = 512M
-upload_max_filesize = 128M
-post_max_size = 128M
-max_execution_time = 300
 error_log = "{log}"
+; Own opcache per Locarust folder: another install (or Laragon) running the same PHP build would
+; otherwise share its memory and crash this one with "Opcode handlers are unusable due to ASLR".
+opcache.cache_id = "{cache_id}"
+opcache.file_cache = "{temp}/opcache"
+opcache.file_cache_fallback = 1
 upload_tmp_dir = "{temp}"
 sys_temp_dir = "{temp}"
 session.save_path = "{temp}"
 "#,
         slash(&ext)
     ));
+    ini.push_str(&settings.render_conf(&format!("php:{version}")));
+    // ionCube must be the first zend_extension PHP loads.
+    let ioncube = ext.join(crate::services::ioncube_dll(version));
+    if settings.php_ext.get("ioncube") == Some(&true) && ioncube.is_file() {
+        ini.push_str(&format!("zend_extension = \"{}\"\n", slash(&ioncube)));
+    }
     for name in php_extensions(php_dir, settings).into_iter().filter(|(_, on)| *on).map(|(n, _)| n) {
         let key = if name == "opcache" || name == "xdebug" { "zend_extension" } else { "extension" };
         ini.push_str(&format!("{key}={name}\n"));
@@ -963,7 +1068,7 @@ fn write_nginx_conf(home: &Path, nginx_dir: &Path, settings: &Settings) -> Resul
 }
 
 /// Writes and validates the selected web server's config.
-fn write_web_conf(home: &Path, settings: &Settings) -> Result<(), String> {
+pub(crate) fn write_web_conf(home: &Path, settings: &Settings) -> Result<(), String> {
     for dir in ["logs", "temp", "www", "etc/sites"] {
         let dir = home.join(dir);
         io(fs::create_dir_all(&dir), &dir)?;
@@ -1047,7 +1152,7 @@ impl Stack {
         stop_leftovers(home, settings);
         let with_db = !settings.mysql.is_empty();
         let pools = settings.php_pools(home);
-        let mut ports: Vec<u16> = std::iter::once(settings.port).chain((0..pools.len()).flat_map(pool_ports)).collect();
+        let mut ports: Vec<u16> = std::iter::once(settings.port).chain((0..pools.len()).flat_map(|i| pool_ports(settings.php_port, i))).collect();
         if with_db {
             ports.push(settings.db_port);
         }
@@ -1071,7 +1176,7 @@ impl Stack {
         // Database first: PHP apps may try to connect as soon as they start.
         let (mysql, db) = if with_db {
             let dir = home.join("bin/mysql").join(&settings.mysql);
-            let ini = mysql::prepare(home, &dir, &settings.mysql, settings.db_port)?;
+            let ini = mysql::prepare(home, &dir, &settings.mysql, settings.db_port, &settings.render_conf("mysql"))?;
             let d = dir.clone();
             let mut proc = Proc::spawn("MySQL", Box::new(move || mysql::command(&d, &ini)), &job)?;
             let db = Db { dir, port: settings.db_port };
@@ -1103,7 +1208,7 @@ impl Stack {
             job,
         };
         for (index, (php_dir, ini)) in php_inis.into_iter().enumerate() {
-            for port in pool_ports(index) {
+            for port in pool_ports(settings.php_port, index) {
                 // On error `stack` is dropped and whatever started is shut down properly.
                 let (d, i) = (php_dir.clone(), ini.clone());
                 let proc = Proc::spawn("PHP", Box::new(move || php_cmd(&d, &i, port)), &stack.job)?;
@@ -1313,7 +1418,7 @@ mod tests {
         let database = mysql::db_name(&name);
         // An orphan mysqld as if left from an earlier session: Stack must shut it down cleanly and start.
         let dir = home.join("bin/mysql").join(&s.mysql);
-        let ini = mysql::prepare(&home, &dir, &s.mysql, s.db_port).unwrap();
+        let ini = mysql::prepare(&home, &dir, &s.mysql, s.db_port, "").unwrap();
         let mut orphan = mysql::command(&dir, &ini).spawn().unwrap();
         mysql::wait_ready(&mut orphan, s.db_port).unwrap();
         let stack = Stack::start(&home, &s).unwrap();
@@ -1452,6 +1557,9 @@ mod tests {
                     .unwrap();
                 let body = String::from_utf8_lossy(&out.stdout);
                 assert!(body.contains("PHP "), "{web} https: {body}");
+                // http://localhost lists the www folder on both servers.
+                let index = get(s.port, "localhost", "/");
+                assert!(index.contains(&format!("{name}/")) && index.contains("Index of"), "{web} localhost: {index}");
             }
         });
         fs::remove_dir_all(home.join("www").join(&name)).unwrap();
