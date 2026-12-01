@@ -1,24 +1,24 @@
 :root {
-  color-scheme: dark;
-  /* Zemin: logonun arduvaz L'sinden ısıtılmış grafit çelik. */
-  --ground: #1d1b19;
-  --panel: #23201d;
-  --plate: #2a2724;
-  --plate-hover: #312d29;
-  --line: #3a3530;
-  --line-strong: #4a443d;
-  --text: #ece6dd;
-  --muted: #a89f94;
-  --faint: #7d756b;
+  color-scheme: light;
+  /* Zemin: süt beyazı; paneller logonun arduvaz L'sinden ısıtılmış açık griler. */
+  --ground: #fafafa;
+  --panel: #f3f2f0;
+  --plate: #ffffff;
+  --plate-hover: #f5f3f0;
+  --line: #e4e1dd;
+  --line-strong: #d2cdc7;
+  --text: #1f1c19;
+  --muted: #5d564f;
+  --faint: #756c63;
   /* Bant: logonun dişlisi. */
   --rust: #b8481b;
   --rust-deep: #9a3a14;
   --on-rust: #fff6ee;
-  --on-rust-muted: #f6d4c1;
-  --lamp: #ef6c2f;
-  --amber: #e0a53e;
-  --red: #ef5350;
-  --focus: #f4a36f;
+  --on-rust-muted: #fbe0d0;
+  --lamp: #dd5a1f;
+  --amber: #d69a2d;
+  --red: #d63b3b;
+  --focus: #c2531f;
   --radius: 4px;
   --font: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
   font: 14px/1.45 var(--font);
@@ -41,7 +41,7 @@ h1, h2, p, ul, dl, dd { margin: 0; }
 ul { padding: 0; list-style: none; }
 button, input, select { font: inherit; color: inherit; }
 input, select { user-select: text; }
-::selection { background: rgba(239, 108, 47, .38); color: #fff; }
+::selection { background: rgba(221, 90, 31, .22); }
 :focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .icon { width: 16px; height: 16px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
@@ -57,7 +57,7 @@ input, select { user-select: text; }
   padding: 10px 16px;
   background: var(--rust);
   color: var(--on-rust);
-  box-shadow: 0 1px 0 var(--rust-deep), 0 4px 12px rgba(0, 0, 0, .28);
+  box-shadow: 0 1px 0 var(--rust-deep), 0 3px 10px rgba(120, 50, 15, .18);
   position: relative;
   z-index: 1;
 }
@@ -142,7 +142,7 @@ h2 { font-size: 13px; font-weight: 650; color: var(--text); margin: 0 0 10px; }
   border: 1px solid var(--line);
   border-radius: var(--radius);
   background: var(--plate);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .035), 0 1px 2px rgba(0, 0, 0, .25);
+  box-shadow: 0 1px 2px rgba(60, 40, 20, .06);
 }
 .lamp {
   grid-row: 1 / span 2;
@@ -165,7 +165,7 @@ h2 { font-size: 13px; font-weight: 650; color: var(--text); margin: 0 0 10px; }
 
 /* ---------- Kaynaklar ---------- */
 .facts { display: grid; grid-template-columns: 1fr 1fr; gap: 1px; border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; background: var(--line); }
-.facts div { padding: 8px 12px; background: var(--panel); }
+.facts div { padding: 8px 12px; background: var(--plate); }
 .facts dt { font-size: 12px; color: var(--faint); }
 .facts dd { font-weight: 600; font-variant-numeric: tabular-nums; }
 
@@ -182,7 +182,7 @@ h2 { font-size: 13px; font-weight: 650; color: var(--text); margin: 0 0 10px; }
   white-space: nowrap;
   transition: background-color .15s ease-out, border-color .15s ease-out;
 }
-.btn:hover { background: var(--plate-hover); border-color: #5a524a; }
+.btn:hover { background: var(--plate-hover); border-color: #b9b2aa; }
 .btn:disabled { opacity: .5; cursor: not-allowed; }
 .btn[aria-busy="true"] { cursor: progress; opacity: .7; }
 .btn-primary { background: var(--rust); border-color: var(--rust); color: var(--on-rust); font-weight: 600; }
@@ -206,13 +206,13 @@ input, select {
   padding: 6px 9px;
   border: 1px solid var(--line-strong);
   border-radius: var(--radius);
-  background: #171513;
+  background: #fff;
   caret-color: var(--lamp);
 }
-input:hover, select:hover { border-color: #5a524a; }
+input:hover, select:hover { border-color: #b9b2aa; }
 input:focus-visible, select:focus-visible { outline: none; border-color: var(--focus); box-shadow: 0 0 0 1px var(--focus); }
 input:user-invalid { border-color: var(--red); }
-select option { background: var(--panel); }
+select option { background: #fff; }
 .check { display: inline-flex; align-items: center; gap: 8px; cursor: pointer; }
 .check input { accent-color: var(--lamp); width: 15px; height: 15px; margin: 0; }
 
@@ -270,11 +270,15 @@ select option { background: var(--panel); }
   white-space: nowrap;
 }
 .p-actions { display: flex; justify-content: flex-end; gap: 2px; }
+.settings-row td { background: var(--panel); padding: 10px 12px; }
+.settings-row form { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.settings-row label { display: inline-flex; align-items: center; gap: 8px; color: var(--muted); }
+.icon-btn[aria-expanded="true"] { background: var(--plate-hover); border-color: var(--line); color: var(--text); }
 .empty td { padding: 22px 16px; color: var(--muted); text-align: left; }
 .empty strong { display: block; color: var(--text); margin-bottom: 4px; }
 .skeleton td span { display: block; height: 12px; border-radius: 3px; background: var(--plate); animation: pulse 1.2s ease-in-out infinite; }
 @keyframes pulse { 50% { opacity: .45; } }
-.inline-warning { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 10px; padding: 8px 12px; border: 1px solid #6b5326; border-radius: var(--radius); background: #2b2416; color: #f1d39a; }
+.inline-warning { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 10px; padding: 8px 12px; border: 1px solid #ecd29a; border-radius: var(--radius); background: #fff8e8; color: #6d4a06; }
 
 /* ---------- Yedekler ---------- */
 .backup-list { border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; }
@@ -307,7 +311,7 @@ legend { padding: 0; margin-bottom: 8px; font-size: 13px; font-weight: 650; }
   min-height: 30px;
 }
 #message { color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-#message[data-tone="error"] { color: #ff8a80; }
+#message[data-tone="error"] { color: var(--red); }
 #message[data-tone="ok"] { color: var(--text); }
 .version { color: var(--faint); font-variant-numeric: tabular-nums; }
 

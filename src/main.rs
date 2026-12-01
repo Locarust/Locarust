@@ -3,6 +3,7 @@
 mod backup;
 mod core;
 mod mysql;
+mod quickapp;
 mod update;
 mod win;
 
@@ -13,7 +14,7 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 use std::time::Duration;
-use tauri::menu::{Menu, MenuItem};
+use tauri::menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem, Submenu};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{AppHandle, Emitter, Manager, WindowEvent};
 
@@ -73,6 +74,14 @@ fn notice(app: &AppHandle, text: impl Into<String>) {
     let _ = app.emit("notice", text.into());
 }
 
+/// Durum değişti: arayüz yenilensin, tepsi menüsü yeniden kurulsun.
+fn changed(app: &AppHandle) {
+    let _ = app.emit("changed", ());
+    if let Err(e) = refresh_tray(app) {
+        notice(app, format!("Tepsi menüsü güncellenemedi: {e}"));
+    }
+}
+
 // ---------- servisler ----------
 
 #[tauri::command]
@@ -89,9 +98,16 @@ fn services(state: tauri::State<'_, AppState>) -> Value {
     let health = inner.stack.as_mut().map(Stack::health).unwrap_or_default();
     drop(inner);
     let ok = |name: &str| health.iter().any(|(n, alive)| *n == name && *alive);
+    let pools = s.php_pools(&state.home).len();
     let mut items = vec![
         json!({ "name": "nginx", "role": "Web sunucusu", "version": short_version(&s.nginx), "port": s.port.to_string(), "ok": ok("nginx") }),
-        json!({ "name": "PHP", "role": "FastCGI × 4", "version": short_version(&s.php), "port": "9100–9103", "ok": ok("PHP") }),
+        json!({
+            "name": "PHP",
+            "role": if pools > 1 { format!("{pools} sürüm × {PHP_WORKERS} işçi") } else { format!("FastCGI × {PHP_WORKERS}") },
+            "version": short_version(&s.php),
+            "port": format!("{PHP_BASE_PORT}–{}", PHP_BASE_PORT + pools as u16 * PHP_WORKERS - 1),
+            "ok": ok("PHP"),
+        }),
     ];
     if !s.mysql.is_empty() {
         items.push(json!({ "name": "MySQL", "role": "Veritabanı", "version": short_version(&s.mysql), "port": s.db_port.to_string(), "ok": ok("MySQL") }));
@@ -120,14 +136,14 @@ async fn start(app: AppHandle) -> Res<()> {
         inner.starting = true;
         inner.settings.clone()
     };
-    let _ = app.emit("changed", ());
+    changed(&app);
     let result = blocking(&app, move |state| Stack::start(&state.home, &settings)).await;
     let state = app.state::<AppState>();
     let mut inner = state.lock();
     inner.starting = false;
     let started = result.map(|stack| inner.stack = Some(stack));
     drop(inner);
-    let _ = app.emit("changed", ());
+    changed(&app);
     started
 }
 
@@ -140,7 +156,7 @@ async fn stop(app: AppHandle) -> Res<()> {
         Ok(())
     })
     .await?;
-    let _ = app.emit("changed", ());
+    changed(&app);
     Ok(())
 }
 
@@ -170,7 +186,8 @@ async fn overview(app: AppHandle) -> Res<Value> {
                     "name": name,
                     "url": s.url(name),
                     "stack": detect_stack(&dir),
-                    "php": short_version(&s.php),
+                    "php": short_version(s.php_for(name)),
+                    "phpFolder": s.php_for(name),
                     "size": dir_size(&dir),
                     "hosts": host_registered(name),
                 })
@@ -216,7 +233,7 @@ struct SettingsIn {
 
 /// Kaydeder; sürüm veya port değiştiyse ve servisler çalışıyorsa true döner (yeniden başlatılmalı).
 #[tauri::command]
-fn save_settings(state: tauri::State<'_, AppState>, settings: SettingsIn) -> Res<bool> {
+fn save_settings(app: AppHandle, state: tauri::State<'_, AppState>, settings: SettingsIn) -> Res<bool> {
     if settings.port == 0 || settings.db_port == 0 {
         return Err("Port 1 ile 65535 arasında olmalı.".into());
     }
@@ -227,12 +244,38 @@ fn save_settings(state: tauri::State<'_, AppState>, settings: SettingsIn) -> Res
         port: settings.port,
         db_port: settings.db_port,
         autostart: settings.autostart,
+        project_php: Default::default(),
     };
-    new.save(&state.home)?;
     let mut inner = state.lock();
+    let new = Settings { project_php: inner.settings.project_php.clone(), ..new };
+    new.save(&state.home)?;
     let old = std::mem::replace(&mut inner.settings, new.clone());
     let needs_restart = inner.stack.is_some() && Settings { autostart: old.autostart, ..new } != old;
+    drop(inner);
+    let _ = refresh_tray(&app);
     Ok(needs_restart)
+}
+
+/// Projenin PHP sürümünü değiştirir; boş = varsayılan. Servisler çalışıyorsa yeniden başlatılmalı (true).
+#[tauri::command]
+fn set_project_php(state: tauri::State<'_, AppState>, name: String, php: String) -> Res<bool> {
+    if !valid_name(&name) || !state.home.join("www").join(&name).is_dir() {
+        return Err(format!("{name} projesi bulunamadı."));
+    }
+    if !php.is_empty() && !versions(&state.home, "php").contains(&php) {
+        return Err(format!("{php} kurulu değil."));
+    }
+    let mut inner = state.lock();
+    let mut settings = inner.settings.clone();
+    if php.is_empty() || php == settings.php {
+        settings.project_php.remove(&name);
+    } else {
+        settings.project_php.insert(name, php);
+    }
+    settings.save(&state.home)?;
+    let changed = settings != inner.settings;
+    inner.settings = settings;
+    Ok(changed && inner.stack.is_some())
 }
 
 #[tauri::command]
@@ -262,6 +305,28 @@ async fn create_project(app: AppHandle, name: String, with_db: bool) -> Res<Stri
         Ok(format!("{name}.{TLD} oluşturuldu."))
     })
     .await
+    .inspect(|_| changed(&app))
+}
+
+/// Hızlı uygulama: şablondan projeyi kurar, nginx'e ekler ve hosts kaydını yapar.
+#[tauri::command]
+async fn quick_app(app: AppHandle, template: String, name: String) -> Res<String> {
+    exclusive(&app, move |state| {
+        let (settings, db) = (state.lock().settings.clone(), state.db());
+        let msg = quickapp::create(&state.home, &template, &name, &settings, db.as_ref())?;
+        if let Some(stack) = &state.lock().stack {
+            stack.reload()?;
+        }
+        sync_hosts(&state.home)?;
+        Ok(msg)
+    })
+    .await
+    .inspect(|_| changed(&app))
+}
+
+#[tauri::command]
+fn templates() -> Value {
+    quickapp::TEMPLATES.iter().map(|t| json!({ "id": t.id, "name": t.name, "db": t.needs_db })).collect()
 }
 
 #[tauri::command]
@@ -386,21 +451,146 @@ fn toggle_services(app: &AppHandle) {
     });
 }
 
+/// Laragon'daki gibi tepsi menüsü: projeler, hızlı uygulama, araçlar, sürüm seçimi.
+fn tray_menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
+    let state = app.state::<AppState>();
+    let (settings, running) = {
+        let inner = state.lock();
+        (inner.settings.clone(), inner.stack.is_some() || inner.starting)
+    };
+    let home = &state.home;
+    let item = |id: &str, text: &str| MenuItem::with_id(app, id, text, true, None::<&str>);
+    let menu = Menu::new(app)?;
+    menu.append(&item("show", "Locarust'ı aç")?)?;
+    menu.append(&PredefinedMenuItem::separator(app)?)?;
+
+    let www = Submenu::new(app, "www", true)?;
+    for name in projects(home) {
+        www.append(&item(&format!("site:{name}"), &format!("{name}.{TLD}"))?)?;
+    }
+    www.append(&PredefinedMenuItem::separator(app)?)?;
+    www.append(&item("open:www", "www klasörünü aç")?)?;
+    menu.append(&www)?;
+
+    let quick = Submenu::new(app, "Hızlı uygulama", true)?;
+    for t in quickapp::TEMPLATES {
+        quick.append(&item(&format!("quick:{}", t.id), t.name)?)?;
+    }
+    menu.append(&quick)?;
+
+    let tools = Submenu::new(app, "Araçlar", true)?;
+    tools.append(&item("tool:hosts", "hosts dosyasını eşitle")?)?;
+    tools.append(&item("open:logs", "Günlükler")?)?;
+    tools.append(&item("open:etc", "Ayar dosyaları")?)?;
+    tools.append(&item("open:backups", "Yedekler")?)?;
+    menu.append(&tools)?;
+    menu.append(&PredefinedMenuItem::separator(app)?)?;
+
+    for (service, label, current, optional) in [
+        ("nginx", "Nginx", &settings.nginx, false),
+        ("php", "PHP", &settings.php, false),
+        ("mysql", "MySQL", &settings.mysql, true),
+    ] {
+        let sub = Submenu::new(app, label, true)?;
+        if optional {
+            sub.append(&CheckMenuItem::with_id(app, format!("ver:{service}:"), "Kapalı", true, current.is_empty(), None::<&str>)?)?;
+        }
+        for v in versions(home, service) {
+            let checked = &v == current;
+            sub.append(&CheckMenuItem::with_id(app, format!("ver:{service}:{v}"), &v, true, checked, None::<&str>)?)?;
+        }
+        menu.append(&sub)?;
+    }
+    menu.append(&PredefinedMenuItem::separator(app)?)?;
+    menu.append(&item("toggle", if running { "Hepsini durdur" } else { "Hepsini başlat" })?)?;
+    menu.append(&PredefinedMenuItem::separator(app)?)?;
+    menu.append(&item("options", "Seçenekler…")?)?;
+    menu.append(&item("quit", "Çıkış")?)?;
+    Ok(menu)
+}
+
+fn refresh_tray(app: &AppHandle) -> tauri::Result<()> {
+    if let Some(tray) = app.tray_by_id("main") {
+        tray.set_menu(Some(tray_menu(app)?))?;
+    }
+    Ok(())
+}
+
+/// Tepsiden sürüm seçimi: kaydeder, servisler çalışıyorsa yeni sürümle yeniden başlatır.
+fn switch_version(app: &AppHandle, service: &str, version: &str) {
+    let state = app.state::<AppState>();
+    let running = {
+        let mut inner = state.lock();
+        let mut s = inner.settings.clone();
+        match service {
+            "nginx" => s.nginx = version.into(),
+            "php" => s.php = version.into(),
+            _ => s.mysql = version.into(),
+        }
+        if let Err(e) = s.save(&state.home) {
+            notice(app, e);
+            return;
+        }
+        inner.settings = s;
+        inner.stack.is_some()
+    };
+    changed(app);
+    if running {
+        let app = app.clone();
+        tauri::async_runtime::spawn(async move {
+            if let Err(e) = restart(app.clone()).await {
+                notice(&app, e);
+            }
+        });
+    }
+}
+
+fn on_tray_menu(app: &AppHandle, id: &str) {
+    let open_target = |target: &str, name: Option<String>| {
+        if let Err(e) = open(app.state::<AppState>(), target.into(), name) {
+            notice(app, e);
+        }
+    };
+    match id.split_once(':') {
+        Some(("site", name)) => open_target("site", Some(name.into())),
+        Some(("open", target)) => open_target(target, None),
+        Some(("quick", template)) => {
+            show_window(app);
+            let _ = app.emit("navigate", json!({ "quick": template }));
+        }
+        Some(("ver", rest)) => {
+            if let Some((service, version)) = rest.split_once(':') {
+                switch_version(app, service, version);
+            }
+        }
+        Some(("tool", "hosts")) => {
+            let app = app.clone();
+            tauri::async_runtime::spawn(async move {
+                match fix_hosts(app.clone()).await {
+                    Ok(msg) | Err(msg) => notice(&app, msg),
+                }
+            });
+        }
+        _ => match id {
+            "show" => show_window(app),
+            "toggle" => toggle_services(app),
+            "options" => {
+                show_window(app);
+                let _ = app.emit("navigate", json!({ "tab": "settings" }));
+            }
+            "quit" => quit(app),
+            _ => {}
+        },
+    }
+}
+
 fn build_tray(app: &tauri::App) -> tauri::Result<()> {
-    let show = MenuItem::with_id(app, "show", "Locarust'ı aç", true, None::<&str>)?;
-    let toggle = MenuItem::with_id(app, "toggle", "Servisleri başlat / durdur", true, None::<&str>)?;
-    let exit = MenuItem::with_id(app, "quit", "Çıkış", true, None::<&str>)?;
-    let menu = Menu::with_items(app, &[&show, &toggle, &exit])?;
+    let menu = tray_menu(app.handle())?;
     let mut tray = TrayIconBuilder::with_id("main")
         .tooltip("Locarust")
         .menu(&menu)
         .show_menu_on_left_click(false)
-        .on_menu_event(|app, event| match event.id.as_ref() {
-            "show" => show_window(app),
-            "toggle" => toggle_services(app),
-            "quit" => quit(app),
-            _ => {}
-        })
+        .on_menu_event(|app, event| on_tray_menu(app, event.id.as_ref()))
         .on_tray_icon_event(|tray, event| {
             if let TrayIconEvent::Click { button: MouseButton::Left, button_state: MouseButtonState::Up, .. } = event {
                 show_window(tray.app_handle());
@@ -418,20 +608,22 @@ fn watch(app: AppHandle) {
     loop {
         std::thread::sleep(Duration::from_secs(1));
         let state = app.state::<AppState>();
-        let mut inner = state.lock();
-        let Some(stack) = inner.stack.as_mut() else { continue };
-        match stack.watch() {
-            Ok(revived) if !revived.is_empty() => {
-                notice(&app, format!("{} çöktü ve otomatik olarak yeniden başlatıldı.", revived.join(", ")));
-                let _ = app.emit("changed", ());
+        // Kilit yalnızca kontrol süresince tutulur: changed() menüyü kurarken kilidi yeniden ister.
+        let (message, failed) = {
+            let mut inner = state.lock();
+            let Some(stack) = inner.stack.as_mut() else { continue };
+            match stack.watch() {
+                Ok(revived) if !revived.is_empty() => {
+                    (format!("{} çöktü ve otomatik olarak yeniden başlatıldı.", revived.join(", ")), None)
+                }
+                Ok(_) => continue,
+                Err(e) => (e, inner.stack.take()),
             }
-            Ok(_) => {}
-            Err(e) => {
-                inner.stack = None;
-                notice(&app, e);
-                let _ = app.emit("changed", ());
-            }
-        }
+        };
+        // Sürekli çöken yığın kilit dışında kapatılır (MySQL'in düzgün kapanması zaman alır).
+        drop(failed);
+        notice(&app, message);
+        changed(&app);
     }
 }
 
@@ -455,8 +647,8 @@ fn main() {
             busy: AtomicBool::new(false),
         })
         .invoke_handler(tauri::generate_handler![
-            services, start, stop, restart, overview, save_settings, set_logon, create_project,
-            backup_project, backup_databases, restore, fix_hosts, open, check_update, install_update
+            services, start, stop, restart, overview, save_settings, set_project_php, set_logon, create_project,
+            quick_app, templates, backup_project, backup_databases, restore, fix_hosts, open, check_update, install_update
         ])
         .on_window_event(|window, event| {
             // Kapat düğmesi programı kapatmaz, tepsiye indirir; çıkış tepsi menüsündendir.

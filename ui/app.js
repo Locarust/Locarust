@@ -102,8 +102,35 @@ function renderProjects(list) {
       <button class="icon-btn" type="button" data-site="${esc(p.name)}" title="Tarayıcıda aç" aria-label="${esc(p.name)} sitesini aç">${icon("external")}</button>
       <button class="icon-btn" type="button" data-folder="${esc(p.name)}" title="Klasörü aç" aria-label="${esc(p.name)} klasörünü aç">${icon("folder")}</button>
       <button class="icon-btn" type="button" data-backup="${esc(p.name)}" title="Yedekle (dosyalar + veritabanı)" aria-label="${esc(p.name)} projesini yedekle">${icon("archive")}</button>
+      <button class="icon-btn" type="button" data-settings="${esc(p.name)}" aria-expanded="false" title="Proje ayarları" aria-label="${esc(p.name)} ayarları">${icon("settings")}</button>
     </div></td>
   </tr>`).join("");
+}
+
+/** Proje satırının altında açılan ayar satırı: PHP sürümü. */
+function toggleProjectSettings(button, name) {
+  const row = button.closest("tr");
+  const open = row.nextElementSibling?.classList.contains("settings-row");
+  document.querySelectorAll(".settings-row").forEach((r) => r.remove());
+  document.querySelectorAll("[data-settings]").forEach((b) => b.setAttribute("aria-expanded", "false"));
+  if (open) return;
+  const p = overview.projects.find((x) => x.name === name);
+  const options = overview.versions.php.map((v) =>
+    `<option value="${esc(v)}"${v === p.phpFolder ? " selected" : ""}>${esc(versionLabel(v))}${v === overview.settings.php ? " (varsayılan)" : ""}</option>`).join("");
+  row.insertAdjacentHTML("afterend", `<tr class="settings-row"><td colspan="5">
+    <form><label>PHP sürümü <select name="php">${options}</select></label>
+      <button class="btn btn-primary" type="submit">Uygula</button>
+      <span class="hint">Yalnızca ${esc(name)} bu sürümle çalışır; diğer projeler etkilenmez.</span></form></td></tr>`);
+  button.setAttribute("aria-expanded", "true");
+  row.nextElementSibling.querySelector("form").addEventListener("submit", async (event) => {
+    event.preventDefault();
+    try {
+      const restart = await run(event.submitter, "set_project_php", { name, php: event.target.elements.php.value });
+      if (restart) await run(null, "restart", {}, "Yeni PHP sürümüyle yeniden başlatılıyor…");
+      say(`${name} artık ${versionLabel(event.target.elements.php.value)} ile çalışıyor.`, "ok");
+      refreshOverview();
+    } catch { /* mesaj yazıldı */ }
+  });
 }
 
 /** "blog_2026-12-01_14-30-05.zip" -> { name: "blog", when: "1.12.2026 14:30" } */
@@ -176,6 +203,7 @@ document.addEventListener("click", async (event) => {
     if (d.site) await invoke("open", { target: "site", name: d.site });
     else if (d.folder) await invoke("open", { target: "folder", name: d.folder });
     else if (d.open) await invoke("open", { target: d.open });
+    else if (d.settings) toggleProjectSettings(el, d.settings);
     else if (d.backup) { await run(el, "backup_project", { name: d.backup }, `${d.backup} yedekleniyor…`); refreshOverview(); }
     else if (d.restore) { await run(el, "restore", { zip: d.restore }, "Geri yükleniyor…"); refreshOverview(); }
     else if (d.action === "backup-dbs") { await run(el, "backup_databases", {}, "Veritabanları yedekleniyor…"); refreshOverview(); }
@@ -183,6 +211,17 @@ document.addEventListener("click", async (event) => {
   } catch (e) {
     if (!$("message").textContent) say(String(e), "error");
   }
+});
+
+invoke("templates").then((list) => {
+  $("new-template").innerHTML = list.map((t) => `<option value="${esc(t.id)}" data-db="${t.db}">${esc(t.name)}</option>`).join("");
+});
+$("new-template").addEventListener("change", (event) => {
+  const blank = event.target.value === "blank";
+  $("new-db-wrap").hidden = !blank || !overview?.settings.mysql;
+  $("new-hint").textContent = blank
+    ? "Küçük harf, rakam ve tire. Klasör, veritabanı ve hosts kaydı birlikte oluşur."
+    : "İndirilip kurulur, veritabanı ve ayar dosyası hazırlanır. Birkaç dakika sürebilir.";
 });
 
 $("new-project").addEventListener("click", () => {
@@ -195,7 +234,13 @@ $("new-form").addEventListener("submit", async (event) => {
   const button = event.submitter;
   const name = $("new-name").value.trim();
   try {
-    await run(button, "create_project", { name, withDb: $("new-db").checked && !$("new-db-wrap").hidden }, `${name} oluşturuluyor…`);
+    const template = $("new-template").value || "blank";
+    if (template === "blank") {
+      await run(button, "create_project", { name, withDb: $("new-db").checked && !$("new-db-wrap").hidden }, `${name} oluşturuluyor…`);
+    } else {
+      const label = $("new-template").selectedOptions[0].textContent;
+      await run(button, "quick_app", { template, name }, `${label} kuruluyor: ${name} (indirme birkaç dakika sürebilir)…`);
+    }
     $("new-name").value = "";
     $("new-form").hidden = true;
     refreshOverview();
@@ -256,6 +301,18 @@ tabs.forEach((tab, i) => {
 
 listen("notice", (e) => say(e.payload, /çöktü|durduruldu|hata|başarısız/i.test(e.payload) ? "error" : "ok"));
 listen("changed", () => { refreshServices(); refreshOverview(); });
+// Tepsi menüsünden: "Seçenekler…" ayarları, "Hızlı uygulama → X" formu o şablonla açar.
+listen("navigate", (e) => {
+  const { tab, quick } = e.payload;
+  if (tab) selectTab($(`tab-${tab}`));
+  if (quick) {
+    selectTab($("tab-overview"));
+    $("new-template").value = quick;
+    $("new-template").dispatchEvent(new Event("change"));
+    $("new-form").hidden = false;
+    $("new-name").focus();
+  }
+});
 
 let timer = null;
 function poll() {

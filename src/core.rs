@@ -1,5 +1,6 @@
 //! Arayüzden bağımsız çekirdek: sürümler, ayarlar, projeler, hosts ve servisler.
 
+use std::collections::BTreeMap;
 use std::fs;
 use std::net::{SocketAddr, TcpStream};
 use std::os::windows::process::CommandExt;
@@ -13,7 +14,14 @@ pub const TLD: &str = "slw";
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 // Laragon/XAMPP'ın 9000 portuyla çakışmasın diye 9100'den başlar.
 // Windows'ta php-cgi tek istek işler; kendi kendine istek atan uygulama kilitlenmesin diye birkaç tane açılır.
-const PHP_PORTS: std::ops::Range<u16> = 9100..9104;
+pub const PHP_BASE_PORT: u16 = 9100;
+pub const PHP_WORKERS: u16 = 4;
+
+/// Her PHP sürümü ayrı bir havuzdur: 0. havuz 9100-9103, 1. havuz 9104-9107...
+fn pool_ports(index: usize) -> std::ops::Range<u16> {
+    let start = PHP_BASE_PORT + index as u16 * PHP_WORKERS;
+    start..start + PHP_WORKERS
+}
 const PHP_EXTENSIONS: &[&str] = &[
     "curl", "fileinfo", "gd", "intl", "mbstring", "exif", "mysqli", "openssl", "pdo_mysql",
     "pdo_pgsql", "pdo_sqlite", "pgsql", "sodium", "sqlite3", "zip", "opcache",
@@ -86,6 +94,8 @@ pub struct Settings {
     pub db_port: u16,
     /// Locarust açılınca servisleri kendiliğinden başlat.
     pub autostart: bool,
+    /// Varsayılandan farklı PHP sürümü seçilmiş projeler: proje adı -> sürüm klasörü.
+    pub project_php: BTreeMap<String, String>,
 }
 
 impl Settings {
@@ -121,6 +131,15 @@ impl Settings {
             port: port("port", 80),
             db_port: port("db_port", 3306),
             autostart: json["autostart"].as_bool().unwrap_or(false),
+            project_php: json["projects"]
+                .as_object()
+                .map(|o| {
+                    o.iter()
+                        .filter_map(|(k, v)| Some((k.clone(), v["php"].as_str()?.to_string())))
+                        .filter(|(k, v)| valid_name(k) && !v.is_empty())
+                        .collect()
+                })
+                .unwrap_or_default(),
         }
     }
 
@@ -128,8 +147,27 @@ impl Settings {
         let json = serde_json::json!({
             "nginx": self.nginx, "php": self.php, "mysql": self.mysql,
             "port": self.port, "db_port": self.db_port, "autostart": self.autostart,
+            "projects": self.project_php.iter().map(|(k, v)| (k.clone(), serde_json::json!({ "php": v }))).collect::<serde_json::Map<_, _>>(),
         });
         write(&home.join("locarust.json"), &format!("{json:#}\n"))
+    }
+
+    /// Projenin PHP sürümü: kendine seçilmişi, yoksa varsayılan.
+    pub fn php_for(&self, project: &str) -> &str {
+        self.project_php.get(project).map(String::as_str).unwrap_or(&self.php)
+    }
+
+    /// Çalıştırılacak PHP sürümleri: önce varsayılan, sonra projelerin seçtiği kurulu sürümler.
+    pub fn php_pools(&self, home: &Path) -> Vec<String> {
+        let installed = versions(home, "php");
+        let mut pools = vec![self.php.clone()];
+        for name in projects(home) {
+            let v = self.php_for(&name);
+            if installed.iter().any(|i| i == v) && !pools.iter().any(|p| p == v) {
+                pools.push(v.to_string());
+            }
+        }
+        pools
     }
 
     pub fn url(&self, project: &str) -> String {
@@ -167,9 +205,15 @@ pub fn projects(home: &Path) -> Vec<String> {
     found
 }
 
+/// Site kökü: Laravel/Symfony `public`, Drupal `web`, CakePHP `webroot`; yoksa klasörün kendisi.
 fn docroot(dir: &Path) -> PathBuf {
-    let public = dir.join("public");
-    if public.is_dir() { public } else { dir.to_path_buf() }
+    let candidates = ["public", "web", "webroot"].map(|d| dir.join(d));
+    candidates
+        .iter()
+        .find(|d| d.join("index.php").is_file())
+        .or_else(|| candidates.iter().find(|d| d.is_dir() && d.ends_with("public")))
+        .cloned()
+        .unwrap_or_else(|| dir.to_path_buf())
 }
 
 /// Projenin hangi teknolojiyle yazıldığını dosyalarından tahmin eder (yalnızca gösterim için).
@@ -237,6 +281,12 @@ pub fn create_php_project(home: &Path, name: &str, settings: &Settings, with_db:
         &dir.join("public").join("index.php"),
         &format!("<?php\n\necho '<h1>{name}.{TLD} çalışıyor</h1>';\necho '<p>PHP ' . PHP_VERSION . '</p>';\n"),
     )?;
+    write_project_info(home, name, settings, with_db)
+}
+
+/// Projeye bağlantı bilgilerini içeren locarust.txt yazar ve git dışında tutar.
+pub fn write_project_info(home: &Path, name: &str, settings: &Settings, with_db: bool) -> Result<(), String> {
+    let dir = home.join("www").join(name);
     let database = if with_db {
         format!(
             "{} ({})\r\n  Sunucu  : 127.0.0.1:{}\r\n  Kullanıcı: root\r\n  Parola  : (boş)",
@@ -254,12 +304,18 @@ pub fn create_php_project(home: &Path, name: &str, settings: &Settings, with_db:
             settings.url(name),
             dir.display(),
             docroot(&dir).display(),
-            settings.php,
+            settings.php_for(name),
             settings.nginx,
         ),
     )?;
-    // İleride veritabanı parolası da içereceği için git'e girmesin.
-    write(&dir.join(".gitignore"), "/locarust.txt\n")
+    // Veritabanı bilgisi içerdiği için git'e girmesin; projenin kendi .gitignore'u korunur.
+    let ignore = dir.join(".gitignore");
+    let old = fs::read_to_string(&ignore).unwrap_or_default();
+    if old.lines().any(|l| l.trim() == "/locarust.txt") {
+        return Ok(());
+    }
+    let gap = if old.is_empty() || old.ends_with('\n') { "" } else { "\n" };
+    write(&ignore, &format!("{old}{gap}/locarust.txt\n"))
 }
 
 // ---------- hosts ----------
@@ -424,13 +480,21 @@ pub(crate) fn port_busy(port: u16) -> bool {
     TcpStream::connect_timeout(&addr, Duration::from_millis(250)).is_ok()
 }
 
-fn nginx_conf(home: &Path, nginx_dir: &Path, port: u16) -> String {
+fn nginx_conf(home: &Path, nginx_dir: &Path, settings: &Settings) -> String {
+    let port = settings.port;
     let conf = slash(&nginx_dir.join("conf"));
-    let upstream: String = PHP_PORTS.map(|p| format!("        server 127.0.0.1:{p};\n")).collect();
+    let pools = settings.php_pools(home);
+    let upstream: String = (0..pools.len())
+        .map(|i| {
+            let servers: String = pool_ports(i).map(|p| format!("        server 127.0.0.1:{p};\n")).collect();
+            format!("    upstream php{i} {{\n{servers}    }}\n")
+        })
+        .collect();
     let sites: String = projects(home)
         .iter()
         .map(|name| {
             let root = slash(&docroot(&home.join("www").join(name)));
+            let pool = pools.iter().position(|v| v == settings.php_for(name)).unwrap_or(0);
             format!(
                 r#"
     server {{
@@ -446,7 +510,7 @@ fn nginx_conf(home: &Path, nginx_dir: &Path, port: u16) -> String {
             try_files $uri =404;
             include "{conf}/fastcgi_params";
             fastcgi_param SCRIPT_FILENAME $document_root$fastcgi_script_name;
-            fastcgi_pass php;
+            fastcgi_pass php{pool};
         }}
     }}
 "#
@@ -467,9 +531,7 @@ http {{
     server_names_hash_bucket_size 128;
     client_max_body_size 128m;
 
-    upstream php {{
-{upstream}    }}
-
+{upstream}
     server {{
         listen 127.0.0.1:{port} default_server;
         return 404;
@@ -563,7 +625,7 @@ impl Proc {
 pub struct Stack {
     home: PathBuf,
     nginx_dir: PathBuf,
-    port: u16,
+    settings: Settings,
     nginx: Proc,
     php: Vec<Proc>,
     mysql: Option<Proc>,
@@ -590,12 +652,12 @@ fn php_cmd(php_dir: &Path, ini: &Path, port: u16) -> Command {
 }
 
 /// Ayarı yazar ve nginx'e doğrulatır.
-fn write_nginx_conf(home: &Path, nginx_dir: &Path, port: u16) -> Result<(), String> {
+fn write_nginx_conf(home: &Path, nginx_dir: &Path, settings: &Settings) -> Result<(), String> {
     for dir in ["logs", "temp", "www"] {
         let dir = home.join(dir);
         io(fs::create_dir_all(&dir), &dir)?;
     }
-    write(&home.join("etc/nginx/nginx.conf"), &nginx_conf(home, nginx_dir, port))?;
+    write(&home.join("etc/nginx/nginx.conf"), &nginx_conf(home, nginx_dir, settings))?;
     let test = nginx_cmd(home, nginx_dir).arg("-t").output().map_err(|e| format!("nginx: {e}"))?;
     if test.status.success() {
         Ok(())
@@ -658,7 +720,8 @@ impl Stack {
         }
         stop_leftovers(home, settings);
         let with_db = !settings.mysql.is_empty();
-        let mut ports: Vec<u16> = std::iter::once(settings.port).chain(PHP_PORTS).collect();
+        let pools = settings.php_pools(home);
+        let mut ports: Vec<u16> = std::iter::once(settings.port).chain((0..pools.len()).flat_map(pool_ports)).collect();
         if with_db {
             ports.push(settings.db_port);
         }
@@ -666,9 +729,13 @@ impl Stack {
             return Err(format!("{port} portu başka bir program tarafından kullanılıyor (Laragon/XAMPP açık olabilir)."));
         }
         let nginx_dir = home.join("bin/nginx").join(&settings.nginx);
-        let php_dir = home.join("bin/php").join(&settings.php);
-        write_nginx_conf(home, &nginx_dir, settings.port)?;
-        let ini = php_ini(home, &php_dir, &settings.php)?;
+        write_nginx_conf(home, &nginx_dir, settings)?;
+        let mut php_inis = Vec::new();
+        for version in &pools {
+            let dir = home.join("bin/php").join(version);
+            let ini = php_ini(home, &dir, version)?;
+            php_inis.push((dir, ini));
+        }
         let job = Job::new()?;
 
         // Önce veritabanı: PHP uygulamaları açılır açılmaz bağlanmaya çalışabilir.
@@ -692,18 +759,20 @@ impl Stack {
         let mut stack = Stack {
             home: home.to_path_buf(),
             nginx_dir,
-            port: settings.port,
+            settings: settings.clone(),
             nginx,
             php: Vec::new(),
             mysql,
             db,
             job,
         };
-        for port in PHP_PORTS {
-            // Hata olursa `stack` düşer ve açılanlar düzgünce kapatılır.
-            let (d, i) = (php_dir.clone(), ini.clone());
-            let proc = Proc::spawn("PHP", Box::new(move || php_cmd(&d, &i, port)), &stack.job)?;
-            stack.php.push(proc);
+        for (index, (php_dir, ini)) in php_inis.into_iter().enumerate() {
+            for port in pool_ports(index) {
+                // Hata olursa `stack` düşer ve açılanlar düzgünce kapatılır.
+                let (d, i) = (php_dir.clone(), ini.clone());
+                let proc = Proc::spawn("PHP", Box::new(move || php_cmd(&d, &i, port)), &stack.job)?;
+                stack.php.push(proc);
+            }
         }
         std::thread::sleep(Duration::from_millis(600));
         if !stack.nginx.alive() {
@@ -741,7 +810,7 @@ impl Stack {
 
     /// Yeni proje eklenince nginx'i durdurmadan ayarı yeniler.
     pub fn reload(&self) -> Result<(), String> {
-        write_nginx_conf(&self.home, &self.nginx_dir, self.port)?;
+        write_nginx_conf(&self.home, &self.nginx_dir, &self.settings)?;
         let status = nginx_cmd(&self.home, &self.nginx_dir)
             .args(["-s", "reload"])
             .status()
@@ -870,6 +939,34 @@ mod tests {
         assert!(!port_busy(13306), "MySQL kapanmadı");
         let log = fs::read_to_string(home.join("logs/mysql-error.log")).unwrap();
         assert!(log.lines().rev().take(3).any(|l| l.contains("Shutdown complete")), "düzgün kapanmadı");
+    }
+
+    /// Proje başına PHP: iki proje, iki sürüm, her site kendi sürümünü yanıtlar.
+    #[test]
+    #[ignore]
+    fn per_project_php() {
+        let home = home();
+        let all = versions(&home, "php");
+        assert!(all.len() >= 2, "en az iki PHP sürümü gerekli");
+        let mut s = Settings::load(&home);
+        s.port = 18082;
+        s.mysql = String::new();
+        s.php = all[0].clone();
+        let (a, b) = (format!("pa-{}", std::process::id()), format!("pb-{}", std::process::id()));
+        create_php_project(&home, &a, &s, false).unwrap();
+        create_php_project(&home, &b, &s, false).unwrap();
+        s.project_php.insert(b.clone(), all[1].clone());
+        let result = std::panic::catch_unwind(|| {
+            let _stack = Stack::start(&home, &s).unwrap();
+            for (name, php) in [(&a, &all[0]), (&b, &all[1])] {
+                let page = get(s.port, &format!("{name}.{TLD}"), "/");
+                let number = php.split('-').nth(1).unwrap();
+                assert!(page.contains(&format!("PHP {number}")), "{name} -> {php}: {page}");
+            }
+        });
+        fs::remove_dir_all(home.join("www").join(&a)).unwrap();
+        fs::remove_dir_all(home.join("www").join(&b)).unwrap();
+        assert!(result.is_ok());
     }
 
     /// Gerçek nginx + PHP ister: `cargo test -- --ignored`

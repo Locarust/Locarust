@@ -8,7 +8,7 @@ Constraints: Tauri WebView2, no web fonts (offline), Turkish copy, window ~760×
 
 THESIS: The window is the machine's nameplate. It refuses the category default of a grey list with green dots; state is read from riveted spec-plate rows whose stamped figures (version, port) never move.
 
-OWN-WORLD: Warm graphite-steel ground taken from the logo's slate L, a committed rust-orange band (the logo's gear) carrying the brand and the one master switch, off-white stamped figures in tabular numerals, rust lamp on each running plate, amber for degraded, signal red only for a crash. System UI face (Segoe UI Variable), one family.
+OWN-WORLD: Milk-white ground (#fafafa, user-pinned) with white plates outlined in warm grey from the logo's slate L, a committed rust-orange band (the logo's gear) carrying the brand and the one master switch, off-white stamped figures in tabular numerals, rust lamp on each running plate, amber for degraded, signal red only for a crash. System UI face (Segoe UI Variable), one family.
 
 STORY: In one glance the visitor sees whether everything runs, which projects exist and what they are built with, and how much disk and memory the stack costs; one click opens a project or flips the stack on or off.
 

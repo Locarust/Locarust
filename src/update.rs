@@ -19,12 +19,12 @@ pub struct Release {
     sha256: String,
 }
 
-fn system32(exe: &str) -> PathBuf {
+pub(crate) fn system32(exe: &str) -> PathBuf {
     let root = std::env::var_os("SystemRoot").unwrap_or_else(|| "C:\\Windows".into());
     PathBuf::from(root).join("System32").join(exe)
 }
 
-fn curl() -> Command {
+pub(crate) fn curl() -> Command {
     let mut cmd = Command::new(system32("curl.exe"));
     cmd.args(["--fail", "--silent", "--show-error", "--location", "--max-time", "600"])
         .args(["--user-agent", "Locarust-updater"]);
@@ -76,7 +76,7 @@ pub fn check() -> Result<Option<Release>, String> {
     check_newer_than(CURRENT)
 }
 
-fn sha256_of(file: &Path) -> Result<String, String> {
+pub(crate) fn sha256_of(file: &Path) -> Result<String, String> {
     let out = hidden(Command::new(system32("certutil.exe")).args(["-hashfile"]).arg(file).arg("SHA256"))
         .output()
         .map_err(|e| format!("certutil: {e}"))?;
