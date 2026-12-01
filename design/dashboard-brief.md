@@ -2,7 +2,7 @@
 
 Scope: the main Locarust window opened from the tray. Mode: **Operate**. Compact, glanceable, closes back to the tray.
 Audience: Windows PHP/web developers. Task: confirm the stack is healthy, find and open a project, start/stop, create a project, back up. Frequency: many short glances per day.
-Constraints: Tauri WebView2, no web fonts (offline), Turkish copy, window ~760×600 and must hold at 640×480.
+Constraints: Tauri WebView2, no web fonts (offline), English copy with translations from lang/*.json, window ~760×600 and must hold at 640×480.
 
 ## Direction contract
 

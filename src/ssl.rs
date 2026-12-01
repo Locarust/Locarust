@@ -1,6 +1,6 @@
-//! Yerel HTTPS: tek seferlik yerel sertifika otoritesi (CA) + her projeye kendi sertifikası.
-//! CA Windows'un kullanıcı deposuna bir kez güvenilir eklenir (yönetici yetkisi gerekmez);
-//! sonra her yeni proje ek onay istemeden https ile açılır.
+//! Local HTTPS: a one-time local certificate authority (CA) plus a certificate per project.
+//! The CA is trusted once in the Windows user store (no admin rights needed);
+//! after that every new project opens over https without another prompt.
 
 use crate::core::{hidden, io, write, TLD};
 use rcgen::{
@@ -17,14 +17,14 @@ pub fn ssl_dir(home: &Path) -> PathBuf {
     home.join("etc/ssl")
 }
 
-/// Sertifika ve anahtar dosyaları: (crt, key).
+/// Certificate and key files: (crt, key).
 pub fn site_files(home: &Path, name: &str) -> (PathBuf, PathBuf) {
     let dir = ssl_dir(home).join("sites");
     (dir.join(format!("{name}.crt")), dir.join(format!("{name}.key")))
 }
 
 fn serial() -> SerialNumber {
-    // Aynı CA'dan çıkan iki sertifikanın seri numarası çakışmasın (Firefox bunu reddeder).
+    // Two certificates from the same CA must not share a serial (Firefox rejects that).
     let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_nanos();
     let mut bytes = (nanos ^ ((std::process::id() as u128) << 64)).to_be_bytes().to_vec();
     bytes[0] &= 0x7f; // pozitif
@@ -44,13 +44,13 @@ fn ca_params() -> Result<CertificateParams, String> {
     Ok(p)
 }
 
-/// CA yoksa üretir; anahtarını döndürür.
+/// Creates the CA if missing; returns its key.
 fn ensure_ca(home: &Path) -> Result<KeyPair, String> {
     let dir = ssl_dir(home);
     let (crt, key) = (dir.join("ca.crt"), dir.join("ca.key"));
     if crt.is_file() && key.is_file() {
         let pem = io(fs::read_to_string(&key), &key)?;
-        return KeyPair::from_pem(&pem).map_err(|e| format!("CA anahtarı okunamadı: {e}"));
+        return KeyPair::from_pem(&pem).map_err(|e| t!("Could not read the CA key: {error}", error = e));
     }
     let key_pair = KeyPair::generate().map_err(|e| e.to_string())?;
     let mut params = ca_params()?;
@@ -61,7 +61,7 @@ fn ensure_ca(home: &Path) -> Result<KeyPair, String> {
     Ok(key_pair)
 }
 
-/// Sitenin sertifikası yoksa üretir (ad.slw ve *.ad.slw; "localhost" varsayılan sunucu içindir).
+/// Creates the site certificate if missing (name.slw and *.name.slw; "localhost" is for the default server).
 fn ensure_site(home: &Path, name: &str, ca_key: &KeyPair) -> Result<(), String> {
     let (crt, key) = site_files(home, name);
     if crt.is_file() && key.is_file() {
@@ -88,7 +88,7 @@ fn ensure_site(home: &Path, name: &str, ca_key: &KeyPair) -> Result<(), String> 
     write(&crt, &cert.pem())
 }
 
-/// HTTPS açıkken her başlatmada çağrılır: CA ve tüm projelerin sertifikaları hazır olur.
+/// Called on every start while HTTPS is on: the CA and every project's certificate are ready.
 pub fn ensure_all(home: &Path, projects: &[String]) -> Result<(), String> {
     let ca = ensure_ca(home)?;
     ensure_site(home, "localhost", &ca)?;
@@ -98,14 +98,14 @@ pub fn ensure_all(home: &Path, projects: &[String]) -> Result<(), String> {
     Ok(())
 }
 
-/// CA Windows'un kullanıcı deposunda güvenilir mi?
+/// Is the CA trusted in the Windows user store?
 pub fn ca_trusted() -> bool {
     hidden(Command::new("certutil").args(["-user", "-verifystore", "Root", CA_NAME]))
         .output()
         .is_ok_and(|o| o.status.success())
 }
 
-/// CA'yı kullanıcının güvenilir kök deposuna ekler. Windows bir onay penceresi gösterir.
+/// Adds the CA to the user's trusted root store. Windows shows a confirmation dialog.
 pub fn trust_ca(home: &Path) -> Result<(), String> {
     ensure_ca(home)?;
     let crt = ssl_dir(home).join("ca.crt");
@@ -117,7 +117,7 @@ pub fn trust_ca(home: &Path) -> Result<(), String> {
     if status.success() && ca_trusted() {
         Ok(())
     } else {
-        Err("Sertifika güvenilir olarak eklenemedi (onay penceresi reddedilmiş olabilir).".into())
+        Err(t!("The certificate could not be trusted (the confirmation may have been declined)."))
     }
 }
 
@@ -125,12 +125,12 @@ pub fn trust_ca(home: &Path) -> Result<(), String> {
 mod tests {
     use super::*;
 
-    /// Üretilen site sertifikası CA ile Windows'un kendi doğrulayıcısından geçmeli.
+    /// A generated site certificate must pass Windows' own verifier against the CA.
     #[test]
     fn site_cert_chains_to_ca() {
         let home = std::env::temp_dir().join(format!("locarust-ssl-{}", std::process::id()));
         ensure_all(&home, &["blog".to_string()]).unwrap();
-        // CA'yı yeniden yükleyip ikinci bir site üretmek de aynı zinciri vermeli.
+        // Reloading the CA and issuing a second site must give the same chain.
         ensure_all(&home, &["blog".to_string(), "shop".to_string()]).unwrap();
         for site in ["blog", "shop"] {
             let (crt, _) = site_files(&home, site);
@@ -141,7 +141,7 @@ mod tests {
                 .output()
                 .unwrap();
             let text = String::from_utf8_lossy(&out.stdout);
-            // Kök depoda olmadığı için "güvenilmeyen kök" beklenir; imza zinciri ise doğru olmalı.
+            // "Untrusted root" is expected (not in the root store); the signature chain must be right.
             assert!(!text.contains("CERT_E_CHAINING") && !text.contains("TRUST_E_CERT_SIGNATURE"), "{site}: {text}");
         }
         fs::remove_dir_all(&home).unwrap();

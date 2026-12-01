@@ -1,4 +1,4 @@
-//! Arayüzden bağımsız çekirdek: sürümler, ayarlar, projeler, hosts ve servisler.
+//! UI-independent core: versions, settings, projects, hosts and services.
 
 use std::collections::BTreeMap;
 use std::fs;
@@ -12,12 +12,12 @@ use crate::win::Job;
 
 pub const TLD: &str = "slw";
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-// Laragon/XAMPP'ın 9000 portuyla çakışmasın diye 9100'den başlar.
-// Windows'ta php-cgi tek istek işler; kendi kendine istek atan uygulama kilitlenmesin diye birkaç tane açılır.
+// Starts at 9100 so it never clashes with Laragon/XAMPP on 9000.
+// On Windows php-cgi serves one request at a time; several run so an app calling itself cannot deadlock.
 pub const PHP_BASE_PORT: u16 = 9100;
 pub const PHP_WORKERS: u16 = 4;
 
-/// Her PHP sürümü ayrı bir havuzdur: 0. havuz 9100-9103, 1. havuz 9104-9107...
+/// Each PHP version is its own pool: pool 0 is 9100-9103, pool 1 is 9104-9107...
 pub(crate) fn pool_ports(index: usize) -> std::ops::Range<u16> {
     let start = PHP_BASE_PORT + index as u16 * PHP_WORKERS;
     start..start + PHP_WORKERS
@@ -27,7 +27,7 @@ const PHP_EXTENSIONS: &[&str] = &[
     "pdo_pgsql", "pdo_sqlite", "pgsql", "sodium", "sqlite3", "zip", "opcache",
 ];
 
-/// Taşınabilir kök klasör: LOCARUST_HOME, yoksa exe'nin klasörü.
+/// Portable root folder: LOCARUST_HOME, otherwise the exe's folder.
 pub fn home() -> PathBuf {
     std::env::var_os("LOCARUST_HOME")
         .map(PathBuf::from)
@@ -35,7 +35,7 @@ pub fn home() -> PathBuf {
         .unwrap_or_else(|| PathBuf::from("."))
 }
 
-/// nginx ve php.ini ters bölüyü kaçış karakteri sayabildiği için düz bölü kullanılır.
+/// Forward slashes, because nginx and php.ini may treat backslashes as escapes.
 pub(crate) fn slash(p: &Path) -> String {
     p.to_string_lossy().replace('\\', "/")
 }
@@ -51,9 +51,9 @@ pub(crate) fn write(path: &Path, content: &str) -> Result<(), String> {
     io(fs::write(path, content), path)
 }
 
-// ---------- sürümler ----------
+// ---------- versions ----------
 
-/// "8.5.10" > "8.5.9" olacak şekilde sayıları sayı olarak karşılaştırır.
+/// Compares the numbers as numbers, so "8.5.10" > "8.5.9".
 pub(crate) fn version_key(name: &str) -> Vec<u32> {
     name.split(|c: char| !c.is_ascii_digit())
         .filter_map(|n| n.parse().ok())
@@ -76,12 +76,12 @@ fn exe_name(service: &str) -> &'static str {
     }
 }
 
-/// Sürüm klasöründe servisin asıl dosyasının bulunduğu yer (indirici arşivin kökünü bununla bulur).
+/// Where the service's main file sits inside a version folder (the installer finds the archive root by it).
 pub fn marker(service: &str) -> &'static str {
     exe_name(service)
 }
 
-/// bin/<servis>/<sürüm>/ altındaki her klasör bir sürümdür; en yeni en üstte.
+/// Every folder under bin/<service>/ is a version; newest first.
 pub fn versions(home: &Path, service: &str) -> Vec<String> {
     let dir = home.join("bin").join(service);
     let mut found: Vec<String> = fs::read_dir(&dir)
@@ -95,10 +95,10 @@ pub fn versions(home: &Path, service: &str) -> Vec<String> {
     found
 }
 
-// ---------- ayarlar ----------
+// ---------- settings ----------
 
-/// Sürümü seçilebilen her şey: (anahtar, kapatılabilir mi).
-/// Kapatılabilenler boş sürümle kapalıdır; diğerleri kuruluysa her zaman bir sürüm taşır.
+/// Everything with a selectable version: (key, can be switched off).
+/// Optional ones are off when their version is empty; the others always carry a version if installed.
 pub const SERVICES: &[(&str, bool)] = &[
     ("nginx", false),
     ("apache", false),
@@ -113,7 +113,7 @@ pub const SERVICES: &[(&str, bool)] = &[
     ("go", false),
 ];
 
-/// Port anahtarları ve varsayılanları.
+/// Port keys and their defaults.
 pub const PORTS: &[(&str, u16)] = &[
     ("port", 80),
     ("db_port", 3306),
@@ -127,12 +127,14 @@ pub const PORTS: &[(&str, u16)] = &[
 
 #[derive(Clone, PartialEq, Default)]
 pub struct Settings {
-    /// Web sunucusu: "nginx" veya "apache".
+    /// Interface language code ("en", "tr"...); empty until the user picks one on first run.
+    pub lang: String,
+    /// Web server: "nginx" or "apache".
     pub web: String,
     pub nginx: String,
     pub apache: String,
     pub php: String,
-    /// Boş = kapalı (MySQL/MariaDB, PostgreSQL, Redis, Memcached, Mailpit).
+    /// Empty = off (MySQL/MariaDB, PostgreSQL, Redis, Memcached, Mailpit).
     pub mysql: String,
     pub postgresql: String,
     pub redis: String,
@@ -148,16 +150,16 @@ pub struct Settings {
     pub memcached_port: u16,
     pub mail_port: u16,
     pub smtp_port: u16,
-    /// Locarust açılınca servisleri kendiliğinden başlat.
+    /// Start the services when Locarust opens.
     pub autostart: bool,
-    /// Yerel HTTPS (yerel CA ile imzalı site sertifikaları).
+    /// Local HTTPS (site certificates signed by the local CA).
     pub ssl: bool,
     pub https_port: u16,
-    /// PHP eklenti tercihleri (varsayılan listeden farkı): eklenti -> açık mı.
+    /// PHP extension choices (differences from the default list): extension -> on.
     pub php_ext: BTreeMap<String, bool>,
-    /// Varsayılandan farklı PHP sürümü seçilmiş projeler: proje adı -> sürüm klasörü.
+    /// Projects that run a PHP version other than the default: project -> version folder.
     pub project_php: BTreeMap<String, String>,
-    /// Kayıtlı sürüm setleri: profil adı -> (servis -> sürüm, "web" -> sunucu).
+    /// Saved version sets: profile -> (service -> version, "web" -> server).
     pub profiles: BTreeMap<String, BTreeMap<String, String>>,
 }
 
@@ -229,14 +231,15 @@ impl Settings {
         }
     }
 
-    /// Kayıtlı sürüm artık yoksa en yeni sürüme düşer; kapatılabilir servisler kayıt yoksa kapalıdır
-    /// (MySQL geriye uyumluluk için kuruluysa açık başlar).
+    /// A saved version that no longer exists falls back to the newest; optional services without
+    /// a saved value are off (MySQL starts on when installed, for backward compatibility).
     pub fn load(home: &Path) -> Self {
         let json: serde_json::Value = fs::read_to_string(home.join("locarust.json"))
             .ok()
             .and_then(|s| serde_json::from_str(&s).ok())
             .unwrap_or_default();
         let mut s = Settings { web: "nginx".into(), ..Default::default() };
+        s.lang = json["lang"].as_str().filter(|c| crate::i18n::valid_code(c)).unwrap_or_default().to_string();
         if json["web"].as_str() == Some("apache") {
             s.web = "apache".into();
         }
@@ -273,6 +276,7 @@ impl Settings {
 
     pub fn to_json(&self) -> serde_json::Value {
         let mut map = serde_json::Map::new();
+        map.insert("lang".into(), self.lang.clone().into());
         map.insert("web".into(), self.web.clone().into());
         for (service, _) in SERVICES {
             map.insert(service.to_string(), self.version(service).into());
@@ -294,7 +298,7 @@ impl Settings {
         write(&home.join("locarust.json"), &format!("{:#}\n", self.to_json()))
     }
 
-    /// Şu anki sürüm seçimini profil olarak saklar.
+    /// The current version choice, to be stored as a profile.
     pub fn snapshot(&self) -> BTreeMap<String, String> {
         let mut p: BTreeMap<String, String> =
             SERVICES.iter().map(|(s, _)| (s.to_string(), self.version(s).to_string())).collect();
@@ -302,9 +306,9 @@ impl Settings {
         p
     }
 
-    /// Profili uygular; artık kurulu olmayan sürümler atlanır. Atlananların adlarını döndürür.
+    /// Applies a profile; versions no longer installed are skipped and returned.
     pub fn apply_profile(&mut self, home: &Path, name: &str) -> Result<Vec<String>, String> {
-        let profile = self.profiles.get(name).cloned().ok_or_else(|| format!("{name} profili yok."))?;
+        let profile = self.profiles.get(name).cloned().ok_or_else(|| t!("There is no profile named {name}.", name = name))?;
         let mut skipped = Vec::new();
         for (service, version) in profile {
             let ok = service == "web" || version.is_empty() || versions(home, &service).contains(&version);
@@ -317,12 +321,12 @@ impl Settings {
         Ok(skipped)
     }
 
-    /// Projenin PHP sürümü: kendine seçilmişi, yoksa varsayılan.
+    /// The project's PHP version: its own choice, otherwise the default.
     pub fn php_for(&self, project: &str) -> &str {
         self.project_php.get(project).map(String::as_str).unwrap_or(&self.php)
     }
 
-    /// Çalıştırılacak PHP sürümleri: önce varsayılan, sonra projelerin seçtiği kurulu sürümler.
+    /// PHP versions to run: the default first, then installed versions chosen by projects.
     pub fn php_pools(&self, home: &Path) -> Vec<String> {
         let installed = versions(home, "php");
         let mut pools = vec![self.php.clone()];
@@ -344,15 +348,15 @@ impl Settings {
         }
     }
 
-    /// Projenin PHP havuzu (nginx upstream / Apache balancer numarası).
+    /// The project's PHP pool (nginx upstream / Apache balancer number).
     pub fn pool_of(&self, home: &Path, project: &str) -> usize {
         self.php_pools(home).iter().position(|v| v == self.php_for(project)).unwrap_or(0)
     }
 }
 
-// ---------- projeler ----------
+// ---------- projects ----------
 
-/// Ad; klasör, nginx ayarı ve hosts dosyasına girdiği için sıkı denetlenir.
+/// Checked strictly: the name goes into a folder, the web server config and the hosts file.
 pub fn valid_name(name: &str) -> bool {
     !name.is_empty()
         && name.len() <= 63
@@ -363,7 +367,7 @@ pub fn valid_name(name: &str) -> bool {
             .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
 }
 
-/// www altındaki her uygun klasör bir projedir.
+/// Every valid folder under www is a project.
 pub fn projects(home: &Path) -> Vec<String> {
     let mut found: Vec<String> = fs::read_dir(home.join("www"))
         .into_iter()
@@ -377,7 +381,7 @@ pub fn projects(home: &Path) -> Vec<String> {
     found
 }
 
-/// Site kökü: Laravel/Symfony `public`, Drupal `web`, CakePHP `webroot`; yoksa klasörün kendisi.
+/// Document root: `public` (Laravel/Symfony), `web` (Drupal), `webroot` (CakePHP), else the folder itself.
 pub(crate) fn docroot(dir: &Path) -> PathBuf {
     let candidates = ["public", "web", "webroot"].map(|d| dir.join(d));
     candidates
@@ -388,7 +392,7 @@ pub(crate) fn docroot(dir: &Path) -> PathBuf {
         .unwrap_or_else(|| dir.to_path_buf())
 }
 
-/// Projenin hangi teknolojiyle yazıldığını dosyalarından tahmin eder (yalnızca gösterim için).
+/// Guesses the project's technology from its files (display only).
 pub fn detect_stack(dir: &Path) -> &'static str {
     let read = |f: &str| fs::read_to_string(dir.join(f)).unwrap_or_default();
     if dir.join("wp-config.php").is_file() || dir.join("wp-includes").is_dir() {
@@ -423,11 +427,11 @@ pub fn detect_stack(dir: &Path) -> &'static str {
     } else if !package.is_empty() {
         "Node.js"
     } else {
-        "Statik"
+        "Static"
     }
 }
 
-/// Klasörün diskte kapladığı toplam bayt (bağlantılar izlenmez).
+/// Total bytes a folder takes on disk (links are not followed).
 pub fn dir_size(dir: &Path) -> u64 {
     fs::read_dir(dir)
         .into_iter()
@@ -443,36 +447,36 @@ pub fn dir_size(dir: &Path) -> u64 {
 
 pub fn create_php_project(home: &Path, name: &str, settings: &Settings, with_db: bool) -> Result<(), String> {
     if !valid_name(name) {
-        return Err("Proje adı yalnızca küçük harf (a-z), rakam ve tire içerebilir.".into());
+        return Err(t!("A project name may only contain lowercase letters (a-z), digits and hyphens."));
     }
     let dir = home.join("www").join(name);
     if dir.exists() {
-        return Err(format!("{} zaten var.", dir.display()));
+        return Err(t!("{path} already exists.", path = dir.display()));
     }
     write(
         &dir.join("public").join("index.php"),
-        &format!("<?php\n\necho '<h1>{name}.{TLD} çalışıyor</h1>';\necho '<p>PHP ' . PHP_VERSION . '</p>';\n"),
+        &format!("<?php\n\necho '<h1>{name}.{TLD} is working</h1>';\necho '<p>PHP ' . PHP_VERSION . '</p>';\n"),
     )?;
     write_project_info(home, name, settings, with_db)
 }
 
-/// Projeye bağlantı bilgilerini içeren locarust.txt yazar ve git dışında tutar.
+/// Writes locarust.txt with the connection details into the project and keeps it out of git.
 pub fn write_project_info(home: &Path, name: &str, settings: &Settings, with_db: bool) -> Result<(), String> {
     let dir = home.join("www").join(name);
     let database = if with_db {
         format!(
-            "{} ({})\r\n  Sunucu  : 127.0.0.1:{}\r\n  Kullanıcı: root\r\n  Parola  : (boş)",
+            "{} ({})\r\n  Server  : 127.0.0.1:{}\r\n  User    : root\r\n  Password: (empty)",
             mysql::db_name(name),
             settings.mysql,
             settings.db_port
         )
     } else {
-        "yok".into()
+        "none".into()
     };
     write(
         &dir.join("locarust.txt"),
         &format!(
-            "Proje    : {name}\r\nAdres    : {}\r\nKlasör   : {}\r\nKök      : {}\r\nPHP      : {}\r\nNginx    : {}\r\nVeritabanı: {database}\r\n",
+            "Project  : {name}\r\nAddress  : {}\r\nFolder   : {}\r\nRoot     : {}\r\nPHP      : {}\r\nNginx    : {}\r\nDatabase : {database}\r\n",
             settings.url(name),
             dir.display(),
             docroot(&dir).display(),
@@ -480,7 +484,7 @@ pub fn write_project_info(home: &Path, name: &str, settings: &Settings, with_db:
             settings.nginx,
         ),
     )?;
-    // Veritabanı bilgisi içerdiği için git'e girmesin; projenin kendi .gitignore'u korunur.
+    // It holds database details, so keep it out of git; the project's own .gitignore is preserved.
     let ignore = dir.join(".gitignore");
     let old = fs::read_to_string(&ignore).unwrap_or_default();
     if old.lines().any(|l| l.trim() == "/locarust.txt") {
@@ -517,7 +521,7 @@ fn host_line(name: &str) -> String {
     format!("127.0.0.1 {name}.{TLD} # locarust")
 }
 
-/// hosts'ta bizim eklediğimiz (etiketli) kayıtların proje adları.
+/// Project names of the (tagged) entries we added to hosts.
 pub fn tagged_hosts() -> Vec<String> {
     let content = fs::read(hosts_path()).unwrap_or_default();
     String::from_utf8_lossy(&content)
@@ -527,12 +531,12 @@ pub fn tagged_hosts() -> Vec<String> {
         .collect()
 }
 
-/// Yönetici yetkisiyle çalışan tek iş. Eklemeler sona yapılır; silme yalnızca bizim
-/// tam etiketli satırımızı çıkarır. Diğer satırlar ve dosyanın kodlaması bayt bayt korunur.
-/// İlk değişiklikten önce hosts.locarust.bak yedeği alınır.
+/// The only job that runs elevated. Additions go to the end; removal only drops our exact
+/// tagged line. Every other line and the file's encoding are kept byte for byte.
+/// hosts.locarust.bak is written before the first change.
 pub fn edit_hosts(path: &Path, add: &[String], remove: &[String]) -> Result<(), String> {
     if add.iter().chain(remove).any(|n| !valid_name(n)) {
-        return Err("Geçersiz proje adı.".into());
+        return Err(t!("Invalid project name."));
     }
     let old = io(fs::read(path), path)?;
     let backup = path.with_file_name("hosts.locarust.bak");
@@ -562,8 +566,8 @@ pub fn edit_hosts(path: &Path, add: &[String], remove: &[String]) -> Result<(), 
     io(fs::write(path, &new), path)
 }
 
-/// Eksik kayıtları ekler, klasörü silinmiş projelerin kayıtlarını kaldırır. Tek UAC onayı.
-/// Ok(false): yapılacak bir şey yoktu.
+/// Adds missing entries and removes those of deleted projects, with a single UAC prompt.
+/// Ok(false): nothing to do.
 pub fn sync_hosts(home: &Path) -> Result<bool, String> {
     let projects = projects(home);
     let tagged = tagged_hosts();
@@ -589,13 +593,13 @@ pub fn sync_hosts(home: &Path) -> Result<bool, String> {
     if done {
         Ok(true)
     } else {
-        Err("hosts dosyası güncellenemedi (onay reddedildi veya antivirüs engelledi).".into())
+        Err(t!("The hosts file could not be updated (the prompt was declined or an antivirus blocked it)."))
     }
 }
 
 const RUN_KEY: &str = r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run";
 
-/// Windows oturumu açılınca Locarust başlıyor mu? (Yönetici yetkisi gerekmez.)
+/// Does Locarust start when the user signs in to Windows? (No admin rights needed.)
 pub fn run_at_logon() -> bool {
     hidden(Command::new("reg").args(["query", RUN_KEY, "/v", "Locarust"]))
         .output()
@@ -604,7 +608,7 @@ pub fn run_at_logon() -> bool {
 
 pub fn set_run_at_logon(on: bool) -> Result<(), String> {
     let exe = std::env::current_exe().map_err(|e| e.to_string())?;
-    // --tray: oturum açılışında pencere açılmaz, program tepside bekler.
+    // --tray: no window at sign-in, the program waits in the tray.
     let value = format!("\"{}\" --tray", exe.display());
     let mut cmd = Command::new("reg");
     if on {
@@ -616,11 +620,11 @@ pub fn set_run_at_logon(on: bool) -> Result<(), String> {
     if out.status.success() {
         Ok(())
     } else {
-        Err(format!("Başlangıç ayarı değiştirilemedi: {}", String::from_utf8_lossy(&out.stderr).trim()))
+        Err(t!("Could not change the startup setting: {error}", error = String::from_utf8_lossy(&out.stderr).trim()))
     }
 }
 
-/// Yükseltilmiş yardımcı modun argümanları: +ad ekle, -ad sil.
+/// Arguments of the elevated helper mode: +name adds, -name removes.
 pub fn hosts_helper(args: &[String]) -> Result<(), String> {
     let pick = |sign: char| -> Vec<String> {
         args.iter().filter_map(|a| a.strip_prefix(sign).map(String::from)).collect()
@@ -628,14 +632,14 @@ pub fn hosts_helper(args: &[String]) -> Result<(), String> {
     edit_hosts(&hosts_path(), &pick('+'), &pick('-'))
 }
 
-// ---------- servisler ----------
+// ---------- services ----------
 
 pub(crate) fn hidden(cmd: &mut Command) -> &mut Command {
     cmd.creation_flags(CREATE_NO_WINDOW)
 }
 
-/// Servis süreci: penceresiz, girişsiz; PATH'in başında önce kendi klasörü sonra Windows gelir.
-/// Sistemdeki başka PHP/OpenSSL DLL'leri araya giremez ("Entry Point Not Found" hatası).
+/// A service process: no window, no stdin; PATH starts with its own folder, then Windows.
+/// Other PHP/OpenSSL DLLs on the system cannot sneak in ("Entry Point Not Found").
 pub(crate) fn service(exe: &Path) -> Command {
     let mut cmd = Command::new(exe);
     let root = std::env::var("SystemRoot").unwrap_or_else(|_| r"C:\Windows".into());
@@ -647,18 +651,18 @@ pub(crate) fn service(exe: &Path) -> Command {
 }
 
 pub(crate) fn port_busy(port: u16) -> bool {
-    // Windows'ta bind denemesi yanıltabildiği için bağlanarak bakılır.
+    // Checked by connecting, because a test bind can be misleading on Windows.
     let addr = SocketAddr::from(([127, 0, 0, 1], port));
     TcpStream::connect_timeout(&addr, Duration::from_millis(250)).is_ok()
 }
 
-/// Kullanıcının projeye özel düzenlediği web sunucusu ayarı; varsa Locarust o projenin
-/// bloğunu üretmez, bu dosyayı olduğu gibi kullanır. `web`: "nginx" veya "apache".
+/// The user's own web server config for one project; when present Locarust does not generate
+/// that project's block and uses this file as is. `web`: "nginx" or "apache".
 pub fn site_override(home: &Path, name: &str, web: &str) -> PathBuf {
     home.join("etc/sites").join(format!("{name}.{web}.conf"))
 }
 
-/// Bir projenin üretilmiş nginx sunucu bloğu (http ve açıksa https).
+/// A project's generated nginx server block (http, plus https when on).
 pub fn nginx_site(home: &Path, settings: &Settings, name: &str) -> String {
     let conf = slash(&home.join("bin/nginx").join(&settings.nginx).join("conf"));
     let root = slash(&docroot(&home.join("www").join(name)));
@@ -711,7 +715,7 @@ fn nginx_conf(home: &Path, nginx_dir: &Path, settings: &Settings) -> String {
     let sites: String = projects(home)
         .iter()
         .map(|name| match fs::read_to_string(site_override(home, name, "nginx")) {
-            Ok(custom) => format!("\n    # {name}: etc/sites/{name}.nginx.conf (projeye özel)\n{custom}\n"),
+            Ok(custom) => format!("\n    # {name}: etc/sites/{name}.nginx.conf (per project)\n{custom}\n"),
             Err(_) => nginx_site(home, settings, name),
         })
         .collect();
@@ -728,8 +732,8 @@ fn nginx_conf(home: &Path, nginx_dir: &Path, settings: &Settings) -> String {
     };
     let custom = slash(&home.join("etc/nginx/custom.conf"));
     format!(
-        r#"# Locarust her başlatmada yeniden üretir. Genel değişiklikler: etc/nginx/custom.conf,
-# projeye özel: etc/sites/<proje>.nginx.conf
+        r#"# Regenerated by Locarust on every start. Global changes: etc/nginx/custom.conf,
+# per project: etc/sites/<project>.nginx.conf
 worker_processes 1;
 error_log logs/nginx-error.log;
 pid logs/nginx.pid;
@@ -753,7 +757,7 @@ http {{
     )
 }
 
-/// Bu PHP sürümünde bulunan eklentiler ve açık olup olmadıkları (varsayılan liste + kullanıcı tercihi).
+/// Extensions available in this PHP version and whether they are on (default list + user choice).
 pub fn php_extensions(php_dir: &Path, settings: &Settings) -> Vec<(String, bool)> {
     let mut found: Vec<String> = fs::read_dir(php_dir.join("ext"))
         .into_iter()
@@ -775,14 +779,14 @@ pub fn php_extensions(php_dir: &Path, settings: &Settings) -> Vec<(String, bool)
         .collect()
 }
 
-/// Her başlatmada yeniden üretilir: klasör taşınsa da yollar hep doğru kalır.
-/// Kullanıcı ayarları etc/php/custom.ini'de durur ve sona eklenir; PHP'de son yazılan kazanır.
-fn php_ini(home: &Path, php_dir: &Path, version: &str, settings: &Settings) -> Result<PathBuf, String> {
+/// Regenerated on every start, so paths stay right even if the folder moves.
+/// The user's settings live in etc/php/custom.ini and are appended; in PHP the last value wins.
+pub(crate) fn php_ini(home: &Path, php_dir: &Path, version: &str, settings: &Settings) -> Result<PathBuf, String> {
     let custom_path = home.join("etc/php/custom.ini");
     if !custom_path.exists() {
         write(
             &custom_path,
-            "; Kendi PHP ayarlarınız (tüm sürümlere uygulanır). Locarust bu dosyaya dokunmaz.\n; Örnek: memory_limit = 1G\n",
+            "; Your own PHP settings (applied to every version). Locarust never touches this file.\n; Example: memory_limit = 1G\n",
         )?;
     }
     let custom = io(fs::read_to_string(&custom_path), &custom_path)?;
@@ -792,7 +796,7 @@ fn php_ini(home: &Path, php_dir: &Path, version: &str, settings: &Settings) -> R
     let log = slash(&home.join("logs/php-error.log"));
     ini.push_str(&format!(
         r#"
-; --- Locarust: her başlatmada yeniden üretilir; değişiklikler için etc/php/custom.ini ---
+; --- Locarust: regenerated on every start; put your changes in etc/php/custom.ini ---
 extension_dir = "{}"
 memory_limit = 512M
 upload_max_filesize = 128M
@@ -817,13 +821,13 @@ session.save_path = "{temp}"
     Ok(path)
 }
 
-/// İzlenen tek bir süreç: çökerse aynı komutla yeniden başlatılır.
+/// One supervised process: restarted with the same command if it crashes.
 struct Proc {
     name: &'static str,
     make: Box<dyn Fn() -> Command + Send>,
-    /// Düzgün kapatma komutu (PostgreSQL, Redis); yoksa süreç sonlandırılır.
+    /// Graceful stop command (PostgreSQL, Redis); without one the process is terminated.
     stop: Option<Box<dyn Fn() + Send>>,
-    /// Hazır olduğunu anlamak için beklenecek port (0 = beklenmez).
+    /// Port to wait on to know it is ready (0 = don't wait).
     port: u16,
     child: Child,
     crashes: Vec<Instant>,
@@ -840,8 +844,8 @@ impl Proc {
         matches!(self.child.try_wait(), Ok(None))
     }
 
-    /// Çöktüyse yeniden başlatır. 1 dakikada 3'ten fazla çökerse vazgeçer:
-    /// sonsuz çök-başlat döngüsü kullanıcıdan asıl hatayı gizler.
+    /// Restarts it if it crashed. Gives up after more than 3 crashes in a minute:
+    /// an endless crash loop would hide the real error from the user.
     fn revive(&mut self, job: &Job) -> Result<bool, String> {
         if self.alive() {
             return Ok(false);
@@ -850,13 +854,13 @@ impl Proc {
         self.crashes.retain(|t| now.duration_since(*t) < Duration::from_secs(60));
         self.crashes.push(now);
         if self.crashes.len() > 3 {
-            return Err(format!("{} bir dakikada 3 kez çöktü ve durduruldu; logs klasörüne bakın.", self.name));
+            return Err(t!("{name} crashed 3 times in a minute and was stopped; see the logs folder.", name = self.name));
         }
         self.respawn(job)?;
         Ok(true)
     }
 
-    /// Bilerek yeniden başlatma (ayar değişti): çökme sayılmaz.
+    /// A deliberate restart (settings changed): not counted as a crash.
     fn respawn(&mut self, job: &Job) -> Result<(), String> {
         if self.alive() {
             kill_tree(&mut self.child);
@@ -866,9 +870,9 @@ impl Proc {
         Ok(())
     }
 
-    /// Önce düzgün kapatma komutu, 30 sn içinde kapanmazsa sonlandırma.
+    /// Graceful stop command first; terminated if still running after 30 s.
     fn shutdown(&mut self) {
-        // Komut geri konur: servis tek başına yeniden başlatılırsa bir sonraki kapanış da düzgün olsun.
+        // The command is put back, so the next stop is graceful too after a single-service restart.
         let stop = self.stop.take();
         if let Some(command) = &stop {
             if self.alive() {
@@ -886,7 +890,7 @@ impl Proc {
     }
 }
 
-/// Süreci alt süreçleriyle birlikte sonlandırır (Apache ve nginx alt süreç açar).
+/// Terminates a process together with its children (Apache and nginx spawn children).
 fn kill_tree(child: &mut Child) {
     if matches!(child.try_wait(), Ok(None)) {
         let pid = child.id().to_string();
@@ -896,34 +900,34 @@ fn kill_tree(child: &mut Child) {
     let _ = child.wait();
 }
 
-/// Bağlantı kabul edene kadar bekler (PostgreSQL, Redis ilk açılışta zaman alabilir).
+/// Waits until the port accepts connections (PostgreSQL and Redis can be slow on first start).
 fn wait_port(proc: &mut Proc, port: u16) -> Result<(), String> {
     for _ in 0..120 {
         if !proc.alive() {
-            return Err(format!("{} başlar başlamaz kapandı; logs klasörüne bakın.", proc.name));
+            return Err(t!("{name} exited right after starting; see the logs folder.", name = proc.name));
         }
         if port_busy(port) {
             return Ok(());
         }
         std::thread::sleep(Duration::from_millis(250));
     }
-    Err(format!("{} 30 saniyede hazır olmadı; logs klasörüne bakın.", proc.name))
+    Err(t!("{name} was not ready within 30 seconds; see the logs folder.", name = proc.name))
 }
 
 pub struct Stack {
     home: PathBuf,
     settings: Settings,
-    /// nginx veya Apache.
+    /// nginx or Apache.
     web: Proc,
     php: Vec<Proc>,
     mysql: Option<Proc>,
     /// PostgreSQL, Redis, Memcached, Mailpit.
     extras: Vec<Proc>,
-    /// Kullanıcının tek tek durdurduğu servisler: izleyici bunları yeniden başlatmaz.
+    /// Services the user stopped one by one: the watcher leaves them alone.
     paused: Vec<String>,
-    /// Veritabanı çalışıyorsa erişim bilgisi (yedek, proje veritabanı oluşturma).
+    /// How to reach the database when it runs (backups, project databases).
     pub db: Option<Db>,
-    // Son alan: Drop'ta düzgün kapatmalardan sonra geride kalan her şeyi Windows öldürür.
+    // Last field: after the graceful stops in Drop, Windows kills whatever is left.
     job: Job,
 }
 
@@ -941,32 +945,32 @@ fn php_cmd(php_dir: &Path, ini: &Path, port: u16) -> Command {
     let mut cmd = service(&php_dir.join("php-cgi.exe"));
     cmd.args(["-b", &format!("127.0.0.1:{port}"), "-c"])
         .arg(ini)
-        .env("PHP_FCGI_MAX_REQUESTS", "0") // yoksa 500 istekten sonra kapanır
+        .env("PHP_FCGI_MAX_REQUESTS", "0") // otherwise it exits after 500 requests
         .stdout(Stdio::null())
         .stderr(Stdio::null());
     cmd
 }
 
-/// Ayarı yazar ve nginx'e doğrulatır.
+/// Writes the config and has nginx validate it.
 fn write_nginx_conf(home: &Path, nginx_dir: &Path, settings: &Settings) -> Result<(), String> {
     write(&home.join("etc/nginx/nginx.conf"), &nginx_conf(home, nginx_dir, settings))?;
     let test = nginx_cmd(home, nginx_dir).arg("-t").output().map_err(|e| format!("nginx: {e}"))?;
     if test.status.success() {
         Ok(())
     } else {
-        Err(format!("nginx ayar hatası:\n{}", String::from_utf8_lossy(&test.stderr)))
+        Err(t!("nginx config error:\n{error}", error = String::from_utf8_lossy(&test.stderr)))
     }
 }
 
-/// Seçili web sunucusunun ayarını yazar ve doğrulatır.
+/// Writes and validates the selected web server's config.
 fn write_web_conf(home: &Path, settings: &Settings) -> Result<(), String> {
     for dir in ["logs", "temp", "www", "etc/sites"] {
         let dir = home.join(dir);
         io(fs::create_dir_all(&dir), &dir)?;
     }
     for (file, text) in [
-        ("etc/nginx/custom.conf", "# Kendi nginx ayarlarınız (http bloğu içine eklenir). Locarust bu dosyaya dokunmaz.\n"),
-        ("etc/apache/custom.conf", "# Kendi Apache ayarlarınız (sona eklenir). Locarust bu dosyaya dokunmaz.\n"),
+        ("etc/nginx/custom.conf", "# Your own nginx settings (included in the http block). Locarust never touches this file.\n"),
+        ("etc/apache/custom.conf", "# Your own Apache settings (appended at the end). Locarust never touches this file.\n"),
     ] {
         if !home.join(file).exists() {
             write(&home.join(file), text)?;
@@ -982,8 +986,8 @@ fn write_web_conf(home: &Path, settings: &Settings) -> Result<(), String> {
     }
 }
 
-/// Önceki bir oturumdan kalmış (exe'si bizim bin klasörümüzde olan) süreçleri kapatır.
-/// Başka programlara (ör. Laragon) asla dokunmaz. MySQL'i önce düzgünce kapatmayı dener.
+/// Stops processes left over from an earlier session (those whose exe is in our bin folder).
+/// Never touches other programs (e.g. Laragon). Tries to shut MySQL down gracefully first.
 fn stop_leftovers(home: &Path, settings: &Settings) {
     let bin = home.join("bin");
     let mysqld_left = || {
@@ -993,7 +997,7 @@ fn stop_leftovers(home: &Path, settings: &Settings) {
     };
     if mysqld_left() && !settings.mysql.is_empty() {
         let db = Db { dir: bin.join("mysql").join(&settings.mysql), port: settings.db_port };
-        // Porttaki sunucu gerçekten bizimki mi? Değilse SHUTDOWN başkasının veritabanını kapatırdı.
+        // Is the server on that port really ours? Otherwise SHUTDOWN would stop someone else's database.
         let ours = db
             .query("SELECT @@basedir")
             .map(|b| b.trim().replace('\\', "/").to_lowercase().starts_with(&slash(&bin).to_lowercase()))
@@ -1007,7 +1011,7 @@ fn stop_leftovers(home: &Path, settings: &Settings) {
             }
         }
     }
-    // Kullanıcının terminalde çalıştırdığı php.exe, composer, node vb. öldürülmez; yalnızca servisler.
+    // php.exe, composer, node etc. the user runs in a terminal are never killed; only services.
     let services = [
         "nginx.exe", "httpd.exe", "php-cgi.exe", "mysqld.exe", "mariadbd.exe", "postgres.exe",
         "redis-server.exe", "memcached.exe", "mailpit.exe",
@@ -1023,22 +1027,22 @@ fn stop_leftovers(home: &Path, settings: &Settings) {
         crate::win::kill(*pid);
     }
     if !left.is_empty() {
-        std::thread::sleep(Duration::from_millis(500)); // portlar boşalsın
+        std::thread::sleep(Duration::from_millis(500)); // let the ports free up
     }
 }
 
 impl Stack {
-    /// Yavaş olabilir (ilk MySQL/PostgreSQL kurulumu); arayüz iş parçacığında çağrılmamalı.
+    /// Can be slow (first MySQL/PostgreSQL setup); never call it on the UI thread.
     pub fn start(home: &Path, settings: &Settings) -> Result<Stack, String> {
-        // nginx ve PostgreSQL Windows'ta ASCII olmayan yollarda sorun çıkarır.
+        // nginx and PostgreSQL break on non-ASCII paths on Windows.
         if !home.to_string_lossy().is_ascii() {
-            return Err("Locarust klasörünün yolunda Türkçe veya özel karakter olmamalı (örnek: C:\\Locarust).".into());
+            return Err(t!("The Locarust folder path must not contain non-English or special characters (example: C:\\Locarust)."));
         }
         let apache = settings.web == "apache";
         let web_version = if apache { &settings.apache } else { &settings.nginx };
         if web_version.is_empty() || settings.php.is_empty() {
             let web = if apache { "Apache" } else { "Nginx" };
-            return Err(format!("{web} ve PHP için en az birer sürüm kurulu olmalı (Bileşenler sekmesi)."));
+            return Err(t!("At least one version of {web} and of PHP must be installed (Components tab).", web = web));
         }
         stop_leftovers(home, settings);
         let with_db = !settings.mysql.is_empty();
@@ -1052,7 +1056,7 @@ impl Stack {
             ports.push(settings.https_port);
         }
         if let Some(port) = ports.into_iter().find(|p| port_busy(*p)) {
-            return Err(format!("{port} portu başka bir program tarafından kullanılıyor (Laragon/XAMPP açık olabilir)."));
+            return Err(t!("Port {port} is used by another program (Laragon/XAMPP may be running).", port = port));
         }
         write_web_conf(home, settings)?;
         let mut php_inis = Vec::new();
@@ -1064,7 +1068,7 @@ impl Stack {
         let _ = crate::services::write_shims(home, settings);
         let job = Job::new()?;
 
-        // Önce veritabanı: PHP uygulamaları açılır açılmaz bağlanmaya çalışabilir.
+        // Database first: PHP apps may try to connect as soon as they start.
         let (mysql, db) = if with_db {
             let dir = home.join("bin/mysql").join(&settings.mysql);
             let ini = mysql::prepare(home, &dir, &settings.mysql, settings.db_port)?;
@@ -1100,7 +1104,7 @@ impl Stack {
         };
         for (index, (php_dir, ini)) in php_inis.into_iter().enumerate() {
             for port in pool_ports(index) {
-                // Hata olursa `stack` düşer ve açılanlar düzgünce kapatılır.
+                // On error `stack` is dropped and whatever started is shut down properly.
                 let (d, i) = (php_dir.clone(), ini.clone());
                 let proc = Proc::spawn("PHP", Box::new(move || php_cmd(&d, &i, port)), &stack.job)?;
                 stack.php.push(proc);
@@ -1111,21 +1115,21 @@ impl Stack {
             proc.stop = extra.stop;
             proc.port = extra.port;
             stack.extras.push(proc);
-            let proc = stack.extras.last_mut().expect("az önce eklendi");
+            let proc = stack.extras.last_mut().expect("just pushed");
             wait_port(proc, extra.port)?;
         }
         std::thread::sleep(Duration::from_millis(600));
         if !stack.web.alive() {
-            return Err(format!("{} başlar başlamaz kapandı; logs klasörüne bakın.", stack.web.name));
+            return Err(t!("{name} exited right after starting; see the logs folder.", name = stack.web.name));
         }
         if !stack.php.iter_mut().all(Proc::alive) {
-            return Err("PHP başlar başlamaz kapandı; php.ini veya eksik DLL olabilir.".into());
+            return Err(t!("PHP exited right after starting; check php.ini or a missing DLL."));
         }
         Ok(stack)
     }
 
-    /// Saniyede bir çağrılır. Çökenleri yeniden başlatır ve adlarını döndürür.
-    /// Err: bir servis sürekli çöküyor, yığın durdurulmalı.
+    /// Called every second. Restarts crashed processes and returns their names.
+    /// Err: a service keeps crashing and the stack must be stopped.
     pub fn watch(&mut self) -> Result<Vec<&'static str>, String> {
         let mut revived = Vec::new();
         let job = &self.job;
@@ -1143,7 +1147,7 @@ impl Stack {
         Ok(revived)
     }
 
-    /// Arayüz için servislerin anlık durumu: (ad, çalışıyor mu).
+    /// Live state of the services for the UI: (name, running).
     pub fn health(&mut self) -> Vec<(&'static str, bool)> {
         let mut out = vec![(self.web.name, self.web.alive()), ("PHP", self.php.iter_mut().all(Proc::alive))];
         if let Some(mysql) = &mut self.mysql {
@@ -1155,13 +1159,13 @@ impl Stack {
         out
     }
 
-    /// Kullanıcının durdurduğu servisler.
+    /// Services the user stopped.
     pub fn paused(&self) -> &[String] {
         &self.paused
     }
 
-    /// Tek bir servisi yeniden başlatır (durdurulmuşsa başlatır); diğerleri etkilenmez.
-    /// Veritabanları önce düzgünce kapatılır.
+    /// Restarts one service (starts it if stopped); the others are untouched.
+    /// Databases are always shut down gracefully first.
     pub fn restart_service(&mut self, name: &str) -> Result<(), String> {
         let job = &self.job;
         if name == "PHP" {
@@ -1171,13 +1175,13 @@ impl Stack {
         } else if name == self.web.name {
             self.web.respawn(job)?;
         } else if name == "MySQL" {
-            let db = self.db.clone().ok_or("MySQL kapalı.")?;
-            let proc = self.mysql.as_mut().ok_or("MySQL kapalı.")?;
+            let db = self.db.clone().ok_or_else(|| t!("MySQL is off."))?;
+            let proc = self.mysql.as_mut().ok_or_else(|| t!("MySQL is off."))?;
             mysql::stop(&mut proc.child, &db);
             proc.respawn(job)?;
             mysql::wait_ready(&mut proc.child, db.port)?;
         } else {
-            let proc = self.extras.iter_mut().find(|p| p.name == name).ok_or_else(|| format!("{name} açık değil."))?;
+            let proc = self.extras.iter_mut().find(|p| p.name == name).ok_or_else(|| t!("{name} is not on.", name = name))?;
             proc.shutdown();
             proc.respawn(job)?;
             if proc.port != 0 {
@@ -1189,16 +1193,16 @@ impl Stack {
         Ok(())
     }
 
-    /// Tek bir servisi durdurur. Web sunucusu ve PHP birbirine bağlı olduğundan tek başına durmaz.
+    /// Stops one service. The web server and PHP depend on each other and cannot stop alone.
     pub fn stop_service(&mut self, name: &str) -> Result<(), String> {
         if name == "MySQL" {
-            let db = self.db.clone().ok_or("MySQL kapalı.")?;
-            let proc = self.mysql.as_mut().ok_or("MySQL kapalı.")?;
+            let db = self.db.clone().ok_or_else(|| t!("MySQL is off."))?;
+            let proc = self.mysql.as_mut().ok_or_else(|| t!("MySQL is off."))?;
             mysql::stop(&mut proc.child, &db);
         } else if let Some(proc) = self.extras.iter_mut().find(|p| p.name == name) {
             proc.shutdown();
         } else {
-            return Err("Web sunucusu ve PHP tek başına durdurulamaz; üstteki düğmeyle tümünü durdurun.".into());
+            return Err(t!("The web server and PHP cannot be stopped alone; use the main button to stop everything."));
         }
         if !self.paused.iter().any(|p| p == name) {
             self.paused.push(name.to_string());
@@ -1206,7 +1210,7 @@ impl Stack {
         Ok(())
     }
 
-    /// Yeni proje eklenince ayarı yeniler: nginx durmadan, Apache kısa bir yeniden başlatmayla.
+    /// Refreshes the config after a new project: nginx without downtime, Apache with a quick restart.
     pub fn reload(&mut self) -> Result<(), String> {
         write_web_conf(&self.home, &self.settings)?;
         if self.settings.web == "apache" {
@@ -1216,13 +1220,13 @@ impl Stack {
             .args(["-s", "reload"])
             .status()
             .map_err(|e| e.to_string())?;
-        if status.success() { Ok(()) } else { Err("nginx yeniden yüklenemedi.".into()) }
+        if status.success() { Ok(()) } else { Err(t!("nginx could not be reloaded.")) }
     }
 }
 
 impl Drop for Stack {
     fn drop(&mut self) {
-        // Master'ı öldürmek Windows'ta worker'ı açık bırakır; önce nginx'e kendisi kapanmasını söyle.
+        // Killing the master leaves the worker running on Windows; ask nginx to stop itself first.
         if self.settings.web != "apache" && self.web.alive() {
             let _ = nginx_cmd(&self.home, &nginx_dir(&self.home, &self.settings)).args(["-s", "stop"]).status();
             for _ in 0..30 {
@@ -1240,7 +1244,7 @@ impl Drop for Stack {
         for proc in &mut self.extras {
             proc.shutdown();
         }
-        // Veritabanı asla doğrudan öldürülmez (tablo bozulmasının bir numaralı nedeni).
+        // The database is never killed outright (the number one cause of corrupted tables).
         if let (Some(proc), Some(db)) = (&mut self.mysql, &self.db) {
             mysql::stop(&mut proc.child, db);
         }
@@ -1270,7 +1274,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("locarust-hosts-{}", std::process::id()));
         fs::create_dir_all(&dir).unwrap();
         let path = dir.join("hosts");
-        let original = b"# yorum \xfe\r\n127.0.0.1 eski.test\r\n# 127.0.0.1 blog.slw";
+        let original = b"# comment \xfe\r\n127.0.0.1 old.test\r\n# 127.0.0.1 blog.slw";
         fs::write(&path, original).unwrap();
         let blog = vec!["blog".to_string()];
         edit_hosts(&path, &blog, &[]).unwrap();
@@ -1279,7 +1283,7 @@ mod tests {
         assert!(new.starts_with(original));
         assert_eq!(&new[original.len()..], b"\r\n127.0.0.1 blog.slw # locarust\r\n");
         assert!(edit_hosts(&path, &["a b".to_string()], &[]).is_err());
-        // Silme yalnızca bizim satırımızı çıkarır; yorumdaki blog.slw kalır.
+        // Removal only drops our line; the commented-out blog.slw stays.
         edit_hosts(&path, &[], &blog).unwrap();
         let after = fs::read(&path).unwrap();
         let backup = fs::read(dir.join("hosts.locarust.bak")).unwrap();
@@ -1296,26 +1300,26 @@ mod tests {
         body
     }
 
-    /// Gerçek MySQL ister: ilk kurulum, proje+DB yedeği, silme, geri yükleme, düzgün kapanma.
+    /// Needs a real MySQL: first setup, project+DB backup, delete, restore, graceful shutdown.
     #[test]
     #[ignore]
     fn mysql_backup_roundtrip() {
         let home = home();
         let mut s = Settings::load(&home);
-        assert!(!s.mysql.is_empty(), "bin/mysql altında sürüm yok");
+        assert!(!s.mysql.is_empty(), "no version under bin/mysql");
         s.port = 18081;
         s.db_port = 13306;
         let name = format!("bk-{}", std::process::id());
         let database = mysql::db_name(&name);
-        // Önceki oturumdan kalmış gibi sahipsiz bir mysqld: Stack onu düzgünce kapatıp başlamalı.
+        // An orphan mysqld as if left from an earlier session: Stack must shut it down cleanly and start.
         let dir = home.join("bin/mysql").join(&s.mysql);
         let ini = mysql::prepare(&home, &dir, &s.mysql, s.db_port).unwrap();
         let mut orphan = mysql::command(&dir, &ini).spawn().unwrap();
         mysql::wait_ready(&mut orphan, s.db_port).unwrap();
         let stack = Stack::start(&home, &s).unwrap();
-        assert!(orphan.try_wait().unwrap().is_some(), "sahipsiz mysqld kapanmadı");
+        assert!(orphan.try_wait().unwrap().is_some(), "orphan mysqld still running");
         let log = fs::read_to_string(home.join("logs/mysql-error.log")).unwrap();
-        assert!(log.contains("Shutdown complete"), "sahipsiz mysqld öldürüldü, düzgün kapanmadı");
+        assert!(log.contains("Shutdown complete"), "orphan mysqld was killed, not shut down");
         let db = stack.db.clone().unwrap();
         create_php_project(&home, &name, &s, true).unwrap();
         db.create(&database).unwrap();
@@ -1326,7 +1330,7 @@ mod tests {
         db.query(&format!("DROP DATABASE `{database}`")).unwrap();
         let zip_name = zip.file_name().unwrap().to_string_lossy().into_owned();
         crate::backup::restore(&home, &zip_name, Some(&db)).unwrap();
-        // Var olanın üzerine yazmamalı.
+        // Must not overwrite what exists.
         assert!(crate::backup::restore(&home, &zip_name, Some(&db)).is_err());
 
         assert!(home.join("www").join(&name).join("public/index.php").is_file());
@@ -1336,18 +1340,18 @@ mod tests {
         db.query(&format!("DROP DATABASE `{database}`")).unwrap();
         fs::remove_file(&zip).unwrap();
         drop(stack);
-        assert!(!port_busy(13306), "MySQL kapanmadı");
+        assert!(!port_busy(13306), "MySQL did not stop");
         let log = fs::read_to_string(home.join("logs/mysql-error.log")).unwrap();
-        assert!(log.lines().rev().take(3).any(|l| l.contains("Shutdown complete")), "düzgün kapanmadı");
+        assert!(log.lines().rev().take(3).any(|l| l.contains("Shutdown complete")), "not a graceful shutdown");
     }
 
-    /// Proje başına PHP: iki proje, iki sürüm, her site kendi sürümünü yanıtlar.
+    /// Per-project PHP: two projects, two versions, each site answers with its own.
     #[test]
     #[ignore]
     fn per_project_php() {
         let home = home();
         let all = versions(&home, "php");
-        assert!(all.len() >= 2, "en az iki PHP sürümü gerekli");
+        assert!(all.len() >= 2, "needs at least two PHP versions");
         let mut s = Settings::load(&home);
         s.port = 18082;
         s.mysql = String::new();
@@ -1369,8 +1373,8 @@ mod tests {
         assert!(result.is_ok());
     }
 
-    /// İnternet + gerçek servisler: Apache, Redis, Memcached, Mailpit indirilir;
-    /// bin/postgresql altında bir PostgreSQL olmalı. `cargo test full_stack -- --ignored`
+    /// Internet + real services: downloads Apache, Redis, Memcached, Mailpit;
+    /// needs a PostgreSQL under bin/postgresql. `cargo test full_stack -- --ignored`
     #[test]
     #[ignore]
     fn full_stack_with_apache_and_extras() {
@@ -1382,7 +1386,7 @@ mod tests {
         s.web = "apache".into();
         s.apache = "httpd-2.4.71".into();
         s.mysql = String::new();
-        s.postgresql = versions(&home, "postgresql").first().cloned().expect("PostgreSQL yok");
+        s.postgresql = versions(&home, "postgresql").first().cloned().expect("no PostgreSQL");
         s.redis = "redis-8.12.0".into();
         s.memcached = "memcached-1.6.8".into();
         s.mailpit = "mailpit-1.34.1".into();
@@ -1397,19 +1401,19 @@ mod tests {
         let result = std::panic::catch_unwind(|| {
             let stack = Stack::start(&home, &s).unwrap();
             let page = get(s.port, &format!("{name}.{TLD}"), "/");
-            assert!(page.contains("PHP "), "Apache PHP sunmadı: {page}");
+            assert!(page.contains("PHP "), "Apache did not serve PHP: {page}");
             assert!(get(s.port, &format!("{name}.{TLD}"), "/locarust.txt").contains(" 403 "));
             for port in [s.pg_port, s.redis_port, s.memcached_port, s.mail_port, s.smtp_port] {
-                assert!(port_busy(port), "{port} dinlemiyor");
+                assert!(port_busy(port), "{port} not listening");
             }
             drop(stack);
             for port in [s.port, s.pg_port, s.redis_port, s.memcached_port, s.mail_port] {
-                assert!(!port_busy(port), "{port} kapanmadı");
+                assert!(!port_busy(port), "{port} still open");
             }
         });
         fs::remove_dir_all(home.join("www").join(&name)).unwrap();
         assert!(result.is_ok());
-        // Son satırı alt süreç kapanırken yazar; birkaç saniye tanınır.
+        // A child process writes the last line while exiting; allow a few seconds.
         let shut = (0..30).any(|_| {
             let log = String::from_utf8_lossy(&fs::read(home.join("logs/postgresql.log")).unwrap_or_default()).into_owned();
             let done = log.trim_end().ends_with("database system is shut down");
@@ -1418,10 +1422,10 @@ mod tests {
             }
             done
         });
-        assert!(shut, "PostgreSQL düzgün kapanmadı");
+        assert!(shut, "PostgreSQL did not shut down cleanly");
     }
 
-    /// Yerel HTTPS: nginx ve Apache, proje sertifikasıyla https üzerinden PHP sunar.
+    /// Local HTTPS: nginx and Apache serve PHP over https with the project certificate.
     #[test]
     #[ignore]
     fn https_on_nginx_and_apache() {
@@ -1454,7 +1458,7 @@ mod tests {
         assert!(result.is_ok());
     }
 
-    /// Gerçek nginx + PHP ister: `cargo test -- --ignored`
+    /// Needs real nginx + PHP: `cargo test -- --ignored`
     #[test]
     #[ignore]
     fn end_to_end() {
@@ -1474,11 +1478,11 @@ mod tests {
                 for secret in ["/locarust.txt", "/LOCARUST.TXT", "/.env"] {
                     assert!(get(s.port, &host, secret).contains(" 403 "), "{secret}");
                 }
-                assert!(get(s.port, "bilinmeyen.slw", "/").contains(" 404 "));
+                assert!(get(s.port, "unknown.slw", "/").contains(" 404 "));
             }
         });
         fs::remove_dir_all(home.join("www").join(&name)).unwrap();
         assert!(result.is_ok());
-        assert!(!port_busy(18080), "nginx kapanmadı");
+        assert!(!port_busy(18080), "nginx did not stop");
     }
 }

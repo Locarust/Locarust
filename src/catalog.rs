@@ -1,6 +1,6 @@
-//! Bileşen kataloğu ve indirici: her sürüm resmi adresinden indirilir, SHA-256 ile doğrulanır,
-//! bin/<servis>/<klasör> altına açılır. Katalog programa gömülüdür; GitHub'daki güncel kopya
-//! "Kataloğu yenile" ile etc/catalog.json'a alınır ve öncelik kazanır.
+//! Component catalog and installer: each version is downloaded from its official address,
+//! verified with SHA-256 and unpacked to bin/<service>/<folder>. The catalog is embedded;
+//! "Refresh catalog" saves the GitHub copy to etc/catalog.json, which then wins.
 
 use crate::core::{io, marker, versions, write};
 use crate::update::{curl, sha256_of, system32};
@@ -21,25 +21,25 @@ pub fn load(home: &Path) -> Value {
         .ok()
         .and_then(|s| serde_json::from_str::<Value>(&s).ok())
         .filter(valid);
-    cached.unwrap_or_else(|| serde_json::from_str(EMBEDDED).expect("gömülü katalog bozuk"))
+    cached.unwrap_or_else(|| serde_json::from_str(EMBEDDED).expect("embedded catalog is broken"))
 }
 
-/// GitHub'daki güncel kataloğu indirir; bozuksa eskisini korur.
+/// Downloads the current catalog from GitHub; keeps the old one if the new one is broken.
 pub fn refresh(home: &Path) -> Result<String, String> {
     let out = curl().arg(REMOTE).output().map_err(|e| format!("Katalog: {e}"))?;
     if !out.status.success() {
-        return Err(format!("Katalog indirilemedi: {}", String::from_utf8_lossy(&out.stderr).trim()));
+        return Err(t!("Could not download the catalog: {error}", error = String::from_utf8_lossy(&out.stderr).trim()));
     }
-    let catalog: Value = serde_json::from_slice(&out.stdout).map_err(|e| format!("Katalog okunamadı: {e}"))?;
+    let catalog: Value = serde_json::from_slice(&out.stdout).map_err(|e| t!("Could not read the catalog: {error}", error = e))?;
     if !valid(&catalog) {
-        return Err("İndirilen katalog geçersiz; eskisi korundu.".into());
+        return Err(t!("The downloaded catalog is invalid; the old one was kept."));
     }
     write(&home.join("etc/catalog.json"), &format!("{catalog:#}\n"))?;
-    Ok(format!("Katalog güncellendi ({}).", catalog["updated"].as_str().unwrap_or("?")))
+    Ok(t!("Catalog updated ({date}).", date = catalog["updated"].as_str().unwrap_or("?")))
 }
 
-/// Arayüz için katalog: her sürümün kurulu olup olmadığı işaretli; katalogda olmayan
-/// ama elle kurulmuş sürümler de listelenir.
+/// The catalog for the UI: each version marked installed or not; versions installed by hand
+/// that are not in the catalog are listed too.
 pub fn with_state(home: &Path) -> Value {
     let mut catalog = load(home);
     if let Some(components) = catalog["components"].as_array_mut() {
@@ -73,14 +73,14 @@ fn entry(home: &Path, id: &str, folder: &str) -> Result<Value, String> {
         .and_then(|c| c["versions"].as_array())
         .and_then(|vs| vs.iter().find(|v| v["folder"] == folder))
         .cloned()
-        .ok_or_else(|| format!("{folder} katalogda yok."))
+        .ok_or_else(|| t!("{folder} is not in the catalog.", folder = folder))
 }
 
 fn safe_folder(folder: &str) -> bool {
     !folder.is_empty() && !folder.contains(['/', '\\', ':']) && folder != "." && folder != ".."
 }
 
-/// Arşivin içinde servisin asıl dosyasını taşıyan klasörü bulur (en fazla iki seviye).
+/// Finds the folder inside the archive that holds the service's main file (at most two levels deep).
 fn find_root(dir: &Path, service: &str) -> Option<PathBuf> {
     if dir.join(marker(service)).is_file() {
         return Some(dir.to_path_buf());
@@ -93,51 +93,51 @@ fn find_root(dir: &Path, service: &str) -> Option<PathBuf> {
     })
 }
 
-/// İndirir, doğrular, açar ve bin/<id>/<folder> olarak yerleştirir. Yarım iş geride iz bırakmaz.
+/// Downloads, verifies, unpacks and moves it to bin/<id>/<folder>. A failed attempt leaves nothing behind.
 pub fn install(home: &Path, id: &str, folder: &str) -> Result<String, String> {
     if !safe_folder(folder) {
-        return Err("Geçersiz klasör adı.".into());
+        return Err(t!("Invalid folder name."));
     }
     let item = entry(home, id, folder)?;
     let dest = home.join("bin").join(id).join(folder);
     if dest.join(marker(id)).is_file() {
-        return Ok(format!("{folder} zaten kurulu."));
+        return Ok(t!("{folder} is already installed.", folder = folder));
     }
-    let url = item["url"].as_str().ok_or("Katalogda adres yok.")?;
-    let sha = item["sha256"].as_str().filter(|s| s.len() == 64).ok_or("Katalogda SHA-256 yok; güvenlik için kurulmadı.")?;
+    let url = item["url"].as_str().ok_or_else(|| t!("The catalog has no address for it."))?;
+    let sha = item["sha256"].as_str().filter(|s| s.len() == 64).ok_or_else(|| t!("The catalog has no SHA-256 for it; not installed, for safety."))?;
 
     let work = home.join("temp").join(format!("install-{id}-{folder}"));
     let _ = fs::remove_dir_all(&work);
     io(fs::create_dir_all(&work), &work)?;
     let result = (|| {
         let zip = work.join("package.zip");
-        // Apache Lounge tarayıcı olmayan istemcileri reddedebiliyor.
-        let out = curl().args(["--user-agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Locarust"]).arg("--output").arg(&zip).arg(url).output().map_err(|e| format!("İndirme: {e}"))?;
+        // Apache Lounge may reject clients that are not browsers.
+        let out = curl().args(["--user-agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Locarust"]).arg("--output").arg(&zip).arg(url).output().map_err(|e| format!("curl: {e}"))?;
         if !out.status.success() {
-            return Err(format!("{url} indirilemedi: {}", String::from_utf8_lossy(&out.stderr).trim()));
+            return Err(t!("Could not download {url}: {error}", url = url, error = String::from_utf8_lossy(&out.stderr).trim()));
         }
         if sha256_of(&zip)? != sha.to_lowercase() {
-            return Err("İndirilen dosyanın özeti katalogla tutmuyor; kurulmadı.".into());
+            return Err(t!("The downloaded file does not match the catalog's checksum; not installed."));
         }
         let unpacked = work.join("unpacked");
         io(fs::create_dir_all(&unpacked), &unpacked)?;
         let tar = Command::new(system32("tar.exe")).arg("-x").arg("-f").arg(&zip).arg("-C").arg(&unpacked).output().map_err(|e| format!("tar.exe: {e}"))?;
         if !tar.status.success() {
-            return Err(format!("Arşiv açılamadı: {}", String::from_utf8_lossy(&tar.stderr).trim()));
+            return Err(t!("Could not unpack the archive: {error}", error = String::from_utf8_lossy(&tar.stderr).trim()));
         }
-        let root = find_root(&unpacked, id).ok_or_else(|| format!("Arşivde {} bulunamadı.", marker(id)))?;
+        let root = find_root(&unpacked, id).ok_or_else(|| t!("{file} was not found in the archive.", file = marker(id)))?;
         io(fs::create_dir_all(dest.parent().unwrap_or(home)), &dest)?;
         io(fs::rename(&root, &dest), &dest)?;
         if id == "python" {
             enable_python_site(&dest);
         }
-        Ok(format!("{} {} kuruldu.", item["version"].as_str().unwrap_or(folder), id))
+        Ok(t!("{id} {version} installed.", id = id, version = item["version"].as_str().unwrap_or(folder)))
     })();
     let _ = fs::remove_dir_all(&work);
     result
 }
 
-/// Gömülü Python site-packages'ı yok sayar; `import site` açılınca pip kurulabilir hale gelir.
+/// Embedded Python ignores site-packages; enabling `import site` makes pip installable.
 fn enable_python_site(dir: &Path) {
     if let Some(pth) = fs::read_dir(dir).ok().and_then(|d| {
         d.flatten().map(|e| e.path()).find(|p| p.extension().is_some_and(|x| x == "pth"))
@@ -148,14 +148,14 @@ fn enable_python_site(dir: &Path) {
     }
 }
 
-/// Kurulu bir sürümü siler. Kullanımdaki sürüm çağıran tarafından engellenir.
+/// Deletes an installed version. The caller refuses versions in use.
 pub fn remove(home: &Path, id: &str, folder: &str) -> Result<String, String> {
     if !safe_folder(folder) || !versions(home, id).iter().any(|v| v == folder) {
-        return Err(format!("{folder} kurulu değil."));
+        return Err(t!("{folder} is not installed.", folder = folder));
     }
     let dir = home.join("bin").join(id).join(folder);
     io(fs::remove_dir_all(&dir), &dir)?;
-    Ok(format!("{folder} kaldırıldı."))
+    Ok(t!("{folder} removed.", folder = folder))
 }
 
 #[cfg(test)]

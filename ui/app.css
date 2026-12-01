@@ -1,6 +1,6 @@
 :root {
   color-scheme: light;
-  /* Zemin: süt beyazı; paneller logonun arduvaz L'sinden ısıtılmış açık griler. */
+  /* Ground: milk white; panels are light greys warmed from the logo's slate L. */
   --ground: #fafafa;
   --panel: #f3f2f0;
   --plate: #ffffff;
@@ -10,7 +10,7 @@
   --text: #1f1c19;
   --muted: #5d564f;
   --faint: #756c63;
-  /* Bant: logonun dişlisi. */
+  /* Band: the logo's gear. */
   --rust: #b8481b;
   --rust-deep: #9a3a14;
   --on-rust: #fff6ee;
@@ -50,10 +50,10 @@ input, select { user-select: text; }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .icon { width: 16px; height: 16px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
 
-/* Kaydırma çubukları da temanın parçası. */
+/* Scrollbars are part of the theme too. */
 * { scrollbar-width: thin; scrollbar-color: var(--line-strong) transparent; }
 
-/* ---------- Bant ---------- */
+/* ---------- Band ---------- */
 .band {
   display: flex;
   align-items: center;
@@ -104,7 +104,7 @@ input, select { user-select: text; }
 }
 .band-update:hover { background: rgba(255, 255, 255, .12); }
 
-/* ---------- Sekmeler ---------- */
+/* ---------- Tabs ---------- */
 .tabs { display: flex; gap: 4px; padding: 0 12px; background: var(--panel); border-bottom: 1px solid var(--line); }
 .tabs [role="tab"] {
   padding: 9px 12px 8px;
@@ -118,14 +118,14 @@ input, select { user-select: text; }
 .tabs [role="tab"]:hover { color: var(--text); }
 .tabs [role="tab"][aria-selected="true"] { color: var(--text); border-bottom-color: var(--lamp); font-weight: 600; }
 
-/* ---------- İçerik ---------- */
+/* ---------- Content ---------- */
 main { overflow: auto; min-height: 0; }
 .view { padding: 18px 16px 20px; }
 .overview { display: grid; grid-template-columns: minmax(196px, 250px) 1fr; gap: 20px; align-items: start; }
 @media (max-width: 560px) { .overview { grid-template-columns: 1fr; } }
 h2 { font-size: 13px; font-weight: 650; color: var(--text); margin: 0 0 10px; }
 .col-services h2 + .plates + h2 { margin-top: 22px; }
-/* Sol ve sağ sütun başlıkları aynı çizgide dursun (sağdakinin yanında düğme var). */
+/* Left and right column headings sit on one line (the right one has a button beside it). */
 .col-services > h2:first-child { display: flex; align-items: center; min-height: 34px; }
 .section-head { min-height: 34px; }
 .count { color: var(--faint); font-weight: 500; font-variant-numeric: tabular-nums; }
@@ -135,7 +135,7 @@ h2 { font-size: 13px; font-weight: 650; color: var(--text); margin: 0 0 10px; }
 .lead { color: var(--muted); max-width: 62ch; margin-bottom: 14px; }
 .hint { color: var(--faint); font-size: 12.5px; }
 
-/* ---------- Servis plakaları: imza ---------- */
+/* ---------- Service plates: the signature ---------- */
 .plates { display: grid; gap: 6px; }
 .plate {
   display: grid;
@@ -168,13 +168,13 @@ h2 { font-size: 13px; font-weight: 650; color: var(--text); margin: 0 0 10px; }
 .plate-port { display: block; font-size: 12px; color: var(--muted); }
 .plate[data-state="off"] .plate-version { color: var(--muted); }
 
-/* ---------- Kaynaklar ---------- */
+/* ---------- Resources ---------- */
 .facts { display: grid; grid-template-columns: 1fr 1fr; gap: 1px; border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; background: var(--line); }
 .facts div { padding: 8px 12px; background: var(--plate); }
 .facts dt { font-size: 12px; color: var(--faint); }
 .facts dd { font-weight: 600; font-variant-numeric: tabular-nums; }
 
-/* ---------- Düğmeler ve alanlar ---------- */
+/* ---------- Buttons and fields ---------- */
 .btn {
   display: inline-flex;
   align-items: center;
@@ -221,7 +221,7 @@ select option { background: #fff; }
 .check { display: inline-flex; align-items: center; gap: 8px; cursor: pointer; }
 .check input { accent-color: var(--lamp); width: 15px; height: 15px; margin: 0; }
 
-/* ---------- Projeler ---------- */
+/* ---------- Projects ---------- */
 .new-form {
   display: flex;
   flex-wrap: wrap;
@@ -234,6 +234,9 @@ select option { background: #fff; }
   background: var(--panel);
 }
 .new-form .hint { flex-basis: 100%; }
+.new-progress { flex-basis: 100%; display: grid; gap: 4px; }
+.new-progress progress { width: 100%; height: 6px; accent-color: var(--lamp); }
+.new-progress span { color: var(--muted); font-size: 12.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-family: ui-monospace, "Cascadia Mono", Consolas, monospace; }
 .field-inline { display: inline-flex; align-items: center; }
 .field-inline input { width: 170px; border-top-right-radius: 0; border-bottom-right-radius: 0; }
 .suffix { padding: 6px 9px; border: 1px solid var(--line-strong); border-left: 0; border-radius: 0 var(--radius) var(--radius) 0; color: var(--muted); background: var(--plate); }
@@ -253,7 +256,7 @@ select option { background: #fff; }
 .projects tbody tr { transition: background-color .12s ease-out; }
 .projects tbody tr:hover { background: var(--plate); }
 .projects .num { text-align: right; white-space: nowrap; }
-/* Dar pencerede PHP sütunu (şimdilik tüm projelerde aynı) gizlenir; proje adı sığsın. */
+/* In a narrow window the PHP column hides so the project name fits. */
 @media (max-width: 720px) {
   .projects th:nth-child(3), .projects td:nth-child(3) { display: none; }
   .overview { grid-template-columns: 178px 1fr; gap: 16px; }
@@ -285,7 +288,7 @@ select option { background: #fff; }
 @keyframes pulse { 50% { opacity: .45; } }
 .inline-warning { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 10px; padding: 8px 12px; border: 1px solid #ecd29a; border-radius: var(--radius); background: #fff8e8; color: #6d4a06; }
 
-/* ---------- Yedekler ---------- */
+/* ---------- Backups ---------- */
 .backup-list { border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; }
 .backup-list li { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 12px; border-bottom: 1px solid var(--line); }
 .backup-list li:last-child { border-bottom: 0; }
@@ -294,7 +297,7 @@ select option { background: #fff; }
 .b-when { display: block; font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
 .backup-list .empty-line { padding: 18px 12px; color: var(--muted); }
 
-/* ---------- Ayarlar ---------- */
+/* ---------- Settings ---------- */
 .settings { display: grid; gap: 18px; max-width: 560px; }
 fieldset { margin: 0; padding: 0; border: 0; display: grid; gap: 10px; }
 legend { padding: 0; margin-bottom: 8px; font-size: 13px; font-weight: 650; }
@@ -303,7 +306,7 @@ legend { padding: 0; margin-bottom: 8px; font-size: 13px; font-weight: 650; }
 .settings input[type="number"] { width: 110px; }
 .folders { margin-top: 26px; max-width: 560px; }
 
-/* ---------- Durum çubuğu ---------- */
+/* ---------- Status bar ---------- */
 .statusbar {
   display: flex;
   align-items: center;
@@ -318,13 +321,23 @@ legend { padding: 0; margin-bottom: 8px; font-size: 13px; font-weight: 650; }
 #message { color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 #message[data-tone="error"] { color: var(--red); }
 #message[data-tone="ok"] { color: var(--text); }
+.statusbar-end { display: inline-flex; align-items: center; gap: 10px; flex: none; }
 .version { color: var(--faint); font-variant-numeric: tabular-nums; }
+.author { color: var(--muted); text-decoration: none; }
+.author:hover { color: var(--rust); text-decoration: underline; }
+
+/* ---------- First-run language dialog ---------- */
+.lang-dialog { border: 1px solid var(--line-strong); border-radius: var(--radius); padding: 20px; width: min(360px, 90vw); background: var(--plate); color: var(--text); box-shadow: 0 10px 30px rgba(20, 28, 34, .22); }
+.lang-dialog::backdrop { background: rgba(31, 38, 43, .45); }
+.lang-dialog h2 { font-size: 15px; margin-bottom: 4px; }
+.lang-dialog form { display: grid; gap: 12px; margin-top: 12px; }
+.lang-dialog select { width: 100%; }
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
 }
 
-/* ---------- Bileşenler ---------- */
+/* ---------- Components ---------- */
 .components { display: grid; gap: 18px; }
 .comp-group h3 { margin: 0 0 8px; font-size: 12px; font-weight: 650; color: var(--faint); }
 .comp { border: 1px solid var(--line); border-radius: var(--radius); background: var(--plate); overflow: hidden; }
@@ -342,7 +355,7 @@ legend { padding: 0; margin-bottom: 8px; font-size: 13px; font-weight: 650; }
 .badge.in-use { border-color: var(--line-strong); color: var(--muted); background: var(--panel); }
 .comp-actions { display: flex; gap: 6px; }
 
-/* ---------- Ayarlar ---------- */
+/* ---------- Settings ---------- */
 .segmented { display: inline-flex; border: 1px solid var(--line-strong); border-radius: var(--radius); overflow: hidden; background: var(--plate); }
 .segmented label { display: inline-flex; align-items: center; gap: 6px; padding: 6px 14px; cursor: pointer; border-right: 1px solid var(--line); }
 .segmented label:last-child { border-right: 0; }
@@ -352,6 +365,7 @@ legend { padding: 0; margin-bottom: 8px; font-size: 13px; font-weight: 650; }
 .settings .ports label { grid-template-columns: 1fr 100px; }
 .settings-block { margin-top: 26px; max-width: 620px; display: grid; gap: 8px; }
 .settings-block h2 { margin: 0; }
+.settings-block:first-child { margin: 0 0 22px; }
 .profile-list li { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 6px 0; border-bottom: 1px solid var(--line); }
 .profile-list li:last-child { border-bottom: 0; }
 #profile-name { width: 260px; }
@@ -359,18 +373,18 @@ legend { padding: 0; margin-bottom: 8px; font-size: 13px; font-weight: 650; }
 .settings .segmented .hint { margin-left: 2px; }
 .comp-state { margin-left: 10px; }
 
-/* ---------- Proje ayar satırı ---------- */
+/* ---------- Project settings row ---------- */
 .settings-row .project-panel { display: grid; gap: 10px; }
 .settings-row .panel-line { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
 .settings-row .panel-title { min-width: 92px; font-weight: 600; color: var(--text); }
 .btn-danger { color: var(--red); border-color: #e9b8b8; background: #fff; }
 .btn-danger:hover { background: #fff1f1; border-color: var(--red); }
-/* ---------- PHP eklentileri ---------- */
+/* ---------- PHP extensions ---------- */
 .ext-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 6px 14px; padding: 10px 12px; border-top: 1px solid var(--line); }
 .ext-grid .check { font-size: 13px; }
 .ext-title { padding: 8px 12px 0; font-size: 12px; font-weight: 650; color: var(--faint); border-top: 1px solid var(--line); }
 
-/* Servis plakası düğmeleri: rakamların sağında, sessiz; üzerine gelince belirginleşir. */
+/* Plate buttons: right of the figures, quiet until hovered. */
 .plate { grid-template-columns: 10px 1fr auto auto; }
 .plate-actions { grid-row: 1 / span 2; grid-column: 4; display: flex; gap: 2px; margin-left: 4px; }
 .plate-actions .icon-btn { width: 26px; height: 26px; }

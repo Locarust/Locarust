@@ -1,8 +1,8 @@
-﻿; Locarust kurulum paketi (Inno Setup 6). Doğrudan değil, scripts\build-release.ps1 ile derlenir:
-;   AppVersion, Stage (paketlenecek klasör), OutDir ve Root dışarıdan verilir.
+﻿; Locarust installer (Inno Setup 6). Built through scripts\build-release.ps1, not directly:
+;   AppVersion, Stage (the folder to package), OutDir and Root come from outside.
 
 #ifndef AppVersion
-  #error AppVersion tanımlı değil; scripts\build-release.ps1 kullanın.
+  #error AppVersion is not defined; use scripts\build-release.ps1.
 #endif
 
 [Setup]
@@ -14,11 +14,11 @@ AppPublisher=slaweally
 AppPublisherURL=https://github.com/slaweally/Locarust
 AppSupportURL=https://github.com/slaweally/Locarust/issues
 AppUpdatesURL=https://github.com/slaweally/Locarust/releases
-; nginx ve PostgreSQL Türkçe karakterli/boşluklu yollarda sorun çıkarır; kök dizinde sade bir yol.
+; nginx and PostgreSQL break on paths with spaces or non-ASCII characters; a plain path at the root.
 DefaultDirName={sd}\Locarust
 DisableProgramGroupPage=yes
-; Yönetici yetkisi istemez: C:\ altında klasör açmaya standart kullanıcının da izni vardır.
-; Böylece güncellemeler UAC onayı olmadan kurulabilir.
+; No admin rights: a standard user may create folders under C:\ too,
+; so updates install without a UAC prompt.
 PrivilegesRequired=lowest
 OutputDir={#OutDir}
 OutputBaseFilename=Locarust-{#AppVersion}-setup
@@ -37,15 +37,19 @@ WizardStyle=modern
 SetupLogging=yes
 
 [Languages]
-Name: "tr"; MessagesFile: "compiler:Languages\Turkish.isl"
 Name: "en"; MessagesFile: "compiler:Default.isl"
+Name: "tr"; MessagesFile: "compiler:Languages\Turkish.isl"
+
+[CustomMessages]
+en.BadPath=The install path must not contain spaces or non-English characters (example: C:\Locarust).
+tr.BadPath=Kurulum klasörünün yolunda boşluk veya Türkçe karakter olmamalı (örnek: C:\Locarust).
 
 [Tasks]
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"
 
 [Files]
-; Yalnızca program ve servis sürümleri. www, data, etc, backups, logs kullanıcınındır:
-; kurulum/güncelleme onlara dokunmaz, kaldırma da silmez.
+; Only the program and service versions. www, data, etc, backups and logs belong to the user:
+; installs and updates never touch them and uninstalling never deletes them.
 Source: "{#Stage}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 
 [Icons]
@@ -53,7 +57,7 @@ Name: "{autoprograms}\Locarust"; Filename: "{app}\locarust.exe"
 Name: "{autodesktop}\Locarust"; Filename: "{app}\locarust.exe"; Tasks: desktopicon
 
 [Run]
-; Sessiz güncellemede de çalışır (skipifsilent yok): güncelleme bitince Locarust yeniden açılır.
+; Runs during silent updates too (no skipifsilent): Locarust reopens when the update finishes.
 Filename: "{app}\locarust.exe"; Description: "{cm:LaunchProgram,Locarust}"; Flags: nowait postinstall
 
 [Code]
@@ -69,8 +73,7 @@ begin
     for I := 1 to Length(Dir) do
       if (Ord(Dir[I]) > 127) or (Dir[I] = ' ') then
       begin
-        MsgBox('Kurulum klasörünün yolunda Türkçe karakter veya boşluk olmamalı (örnek: C:\Locarust).' + #13#10 +
-               'The install path must not contain spaces or non-ASCII characters.', mbError, MB_OK);
+        MsgBox(ExpandConstant('{cm:BadPath}'), mbError, MB_OK);
         Result := False;
         Exit;
       end;

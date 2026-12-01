@@ -1,23 +1,27 @@
-//! Hızlı uygulama: WordPress, Laravel, Symfony, Drupal... tek tıkla çalışır halde kurulur.
-//! Composer ilk kullanımda resmi siteden indirilir ve SHA-256 ile doğrulanır.
+//! Quick app: WordPress, Laravel, Symfony, Drupal... installed ready to run in one click.
+//! The user picks the template version and the PHP version; every step reports progress.
+//! Composer is downloaded from getcomposer.org on first use and verified with SHA-256.
 
 use crate::core::*;
 use crate::mysql::{db_name, Db};
 use crate::update::{curl, sha256_of, system32};
+use serde_json::Value;
 use std::fs;
+use std::io::{BufRead, BufReader, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::time::Duration;
 
 pub struct Template {
     pub id: &'static str,
     pub name: &'static str,
-    /// Composer paketi; None ise kendi kurulum yolu vardır (WordPress, boş PHP).
+    /// Composer package; None means its own install path (WordPress, blank PHP).
     package: Option<&'static str>,
     pub needs_db: bool,
 }
 
 pub const TEMPLATES: &[Template] = &[
-    Template { id: "blank", name: "Boş PHP", package: None, needs_db: false },
+    Template { id: "blank", name: "Blank PHP", package: None, needs_db: false },
     Template { id: "wordpress", name: "WordPress", package: None, needs_db: true },
     Template { id: "laravel", name: "Laravel", package: Some("laravel/laravel"), needs_db: true },
     Template { id: "symfony", name: "Symfony", package: Some("symfony/skeleton"), needs_db: false },
@@ -30,25 +34,96 @@ pub fn template(id: &str) -> Option<&'static Template> {
     TEMPLATES.iter().find(|t| t.id == id)
 }
 
-fn download(url: &str, out: &Path) -> Result<(), String> {
-    let result = curl().arg("--output").arg(out).arg(url).output().map_err(|e| format!("İndirme: {e}"))?;
-    if result.status.success() {
-        Ok(())
-    } else {
-        Err(format!("{url} indirilemedi: {}", String::from_utf8_lossy(&result.stderr).trim()))
-    }
+/// What the user asked for in the new project form.
+pub struct Request {
+    pub template: String,
+    pub name: String,
+    /// "" = latest; "7.3.*" for Composer templates, "6.8.3" for WordPress.
+    pub version: String,
+    /// PHP version folder the project will run on.
+    pub php: String,
+    /// Blank PHP only: create a database too.
+    pub with_db: bool,
 }
 
+/// Progress report: (percent when known, what is happening).
+pub type Progress<'a> = &'a dyn Fn(Option<u64>, String);
+
 fn fetch_text(url: &str) -> Result<String, String> {
-    let out = curl().arg(url).output().map_err(|e| format!("İndirme: {e}"))?;
+    let out = curl().arg(url).output().map_err(|e| format!("curl: {e}"))?;
     if !out.status.success() {
-        return Err(format!("{url} okunamadı: {}", String::from_utf8_lossy(&out.stderr).trim()));
+        return Err(t!("Could not read {url}: {error}", url = url, error = String::from_utf8_lossy(&out.stderr).trim()));
     }
     Ok(String::from_utf8_lossy(&out.stdout).into_owned())
 }
 
-/// bin/composer/composer.phar; yoksa indirir ve getcomposer.org'un yayımladığı özetle doğrular.
-fn composer(home: &Path) -> Result<PathBuf, String> {
+fn fetch_json(url: &str) -> Result<Value, String> {
+    serde_json::from_str(&fetch_text(url)?).map_err(|e| format!("{url}: {e}"))
+}
+
+/// Versions offered for a template, newest first: (value sent back, label).
+pub fn versions(id: &str) -> Result<Vec<(String, String)>, String> {
+    let t = template(id).ok_or_else(|| t!("Unknown template."))?;
+    let mut out: Vec<(String, String)> = Vec::new();
+    match (id, t.package) {
+        ("wordpress", _) => {
+            let json = fetch_json("https://api.wordpress.org/core/version-check/1.7/")?;
+            for v in json["offers"].as_array().into_iter().flatten().filter_map(|o| o["version"].as_str()) {
+                if !out.iter().any(|(x, _)| x == v) {
+                    out.push((v.to_string(), v.to_string()));
+                }
+            }
+        }
+        (_, Some(package)) => {
+            // One entry per stable major.minor line; Composer picks the latest patch of it.
+            let json = fetch_json(&format!("https://repo.packagist.org/p2/{package}.json"))?;
+            let mut lines: Vec<Vec<u32>> = Vec::new();
+            for v in json["packages"][package].as_array().into_iter().flatten().filter_map(|v| v["version"].as_str()) {
+                let plain = v.trim_start_matches('v');
+                let key = version_key(plain);
+                if plain.bytes().all(|b| b.is_ascii_digit() || b == b'.') && key.len() >= 2 && !lines.contains(&key[..2].to_vec()) {
+                    lines.push(key[..2].to_vec());
+                }
+            }
+            lines.sort_by(|a, b| b.cmp(a));
+            out = lines.iter().take(8).map(|l| (format!("{}.{}.*", l[0], l[1]), format!("{}.{}", l[0], l[1]))).collect();
+        }
+        _ => {}
+    }
+    Ok(out)
+}
+
+fn content_length(url: &str) -> Option<u64> {
+    let out = curl().args(["--head"]).arg(url).output().ok()?;
+    String::from_utf8_lossy(&out.stdout)
+        .lines()
+        .filter_map(|l| l.split_once(':').filter(|(k, _)| k.eq_ignore_ascii_case("content-length")))
+        .filter_map(|(_, v)| v.trim().parse().ok())
+        .last()
+}
+
+/// Downloads while reporting the size so far (and the percentage when the server tells the size).
+fn download(url: &str, out: &Path, label: &str, progress: Progress) -> Result<(), String> {
+    let total = content_length(url).filter(|t| *t > 0);
+    let mut child = curl().arg("--output").arg(out).arg(url).stderr(Stdio::piped()).spawn().map_err(|e| format!("curl: {e}"))?;
+    loop {
+        if let Some(status) = child.try_wait().map_err(|e| e.to_string())? {
+            if status.success() {
+                return Ok(());
+            }
+            let mut err = String::new();
+            let _ = child.stderr.take().map(|mut s| s.read_to_string(&mut err));
+            return Err(t!("Could not download {url}: {error}", url = url, error = err.trim()));
+        }
+        let got = fs::metadata(out).map(|m| m.len()).unwrap_or(0);
+        let mb = format!("{:.1}", got as f64 / 1_048_576.0);
+        progress(total.map(|t| (got * 100 / t).min(100)), t!("Downloading {name}… {size} MB", name = label, size = mb));
+        std::thread::sleep(Duration::from_millis(300));
+    }
+}
+
+/// bin/composer/composer.phar; downloaded if missing and checked against getcomposer.org's published hash.
+fn composer(home: &Path, progress: Progress) -> Result<PathBuf, String> {
     let phar = home.join("bin/composer/composer.phar");
     if phar.is_file() {
         return Ok(phar);
@@ -58,46 +133,66 @@ fn composer(home: &Path) -> Result<PathBuf, String> {
     let expected = fetch_text(&format!("{base}.sha256sum"))?;
     let expected = expected.split_whitespace().next().unwrap_or_default().to_lowercase();
     let tmp = phar.with_extension("download");
-    download(base, &tmp)?;
+    download(base, &tmp, "Composer", progress)?;
     if sha256_of(&tmp)? != expected {
         let _ = fs::remove_file(&tmp);
-        return Err("Composer'ın özeti tutmuyor; dosya silindi.".into());
+        return Err(t!("Composer's checksum does not match; the file was deleted."));
     }
     io(fs::rename(&tmp, &phar), &phar)?;
     Ok(phar)
 }
 
-/// Projeyi oluşturan PHP: komut satırı php.exe + Locarust'ın ürettiği php.ini (eklentiler açık).
-fn php_cli(home: &Path, settings: &Settings) -> Result<Command, String> {
-    let dir = home.join("bin/php").join(&settings.php);
-    let ini = home.join("etc/php").join(format!("{}.ini", settings.php));
-    if !ini.is_file() {
-        return Err("Önce servisleri bir kez başlatın (php.ini üretilsin).".into());
-    }
+/// Command-line php.exe of the chosen version with the php.ini Locarust generates (extensions on).
+/// PHPRC hands the same ini to PHP processes Composer starts itself (Symfony Flex, artisan...).
+fn php_cli(home: &Path, settings: &Settings, php: &str) -> Result<Command, String> {
+    let dir = home.join("bin/php").join(php);
+    let ini = php_ini(home, &dir, php, settings)?;
     let mut cmd = service(&dir.join("php.exe"));
-    cmd.arg("-c").arg(ini);
-    cmd.env("COMPOSER_HOME", home.join("etc/composer"))
+    cmd.arg("-c").arg(&ini);
+    cmd.env("PHPRC", &ini)
+        .env("COMPOSER_HOME", home.join("etc/composer"))
         .env("COMPOSER_CACHE_DIR", home.join("temp/composer-cache"))
         .env("COMPOSER_NO_INTERACTION", "1");
     Ok(cmd)
 }
 
-/// Komutu çalıştırır, çıktısını logs/quickapp.log'a yazar; hata olursa son satırları gösterir.
-fn run_logged(home: &Path, mut cmd: Command, what: &str) -> Result<(), String> {
+/// Runs a command, logs everything to logs/quickapp.log and reports each output line.
+/// Composer's "Package operations: N installs" plus its "- Installing" lines give a real percentage.
+fn run(home: &Path, mut cmd: Command, what: &str, progress: Progress) -> Result<(), String> {
     let log_path = home.join("logs/quickapp.log");
-    let log = io(fs::OpenOptions::new().create(true).append(true).open(&log_path), &log_path)?;
-    let err = io(log.try_clone(), &log_path)?;
-    let status = cmd.stdout(Stdio::from(log)).stderr(Stdio::from(err)).status().map_err(|e| format!("{what}: {e}"))?;
-    if status.success() {
-        return Ok(());
+    io(fs::create_dir_all(home.join("logs")), &log_path)?;
+    let mut log = io(fs::OpenOptions::new().create(true).append(true).open(&log_path), &log_path)?;
+    let _ = writeln!(log, "\n> {what}");
+    let out = io(log.try_clone(), &log_path)?;
+    let mut child = cmd.stdout(Stdio::from(out)).stderr(Stdio::piped()).spawn().map_err(|e| format!("{what}: {e}"))?;
+    let (mut total, mut done, mut tail) = (0u64, 0u64, Vec::<String>::new());
+    for line in BufReader::new(child.stderr.take().expect("piped")).lines().map_while(Result::ok) {
+        let _ = writeln!(log, "{line}");
+        let text = line.trim();
+        if text.is_empty() {
+            continue;
+        }
+        if let Some(n) = text.strip_prefix("Package operations: ").and_then(|r| r.split_whitespace().next()?.parse().ok()) {
+            total = n;
+        }
+        if text.starts_with("- Installing ") {
+            done += 1;
+        }
+        progress((total > 0).then(|| (done * 100 / total).min(100)), text.chars().take(120).collect());
+        tail.push(text.to_string());
+        if tail.len() > 4 {
+            tail.remove(0);
+        }
     }
-    let text = fs::read_to_string(&log_path).unwrap_or_default();
-    let tail: Vec<&str> = text.lines().rev().filter(|l| !l.trim().is_empty()).take(4).collect();
-    let tail: Vec<&str> = tail.into_iter().rev().collect();
-    Err(format!("{what} başarısız (logs\\quickapp.log):\n{}", tail.join("\n")))
+    let status = child.wait().map_err(|e| format!("{what}: {e}"))?;
+    if status.success() {
+        Ok(())
+    } else {
+        Err(t!("{step} failed (logs\\quickapp.log):\n{output}", step = what, output = tail.join("\n")))
+    }
 }
 
-/// .env dosyasında anahtarı ayarlar: var olan (yorumdaki dahil) satırı değiştirir, yoksa ekler.
+/// Sets keys in a .env file: replaces the existing line (commented-out ones too) or appends it.
 fn env_set(file: &Path, pairs: &[(&str, String)]) -> Result<(), String> {
     let text = fs::read_to_string(file).unwrap_or_default();
     let mut lines: Vec<String> = text.lines().map(String::from).collect();
@@ -114,24 +209,29 @@ fn env_set(file: &Path, pairs: &[(&str, String)]) -> Result<(), String> {
     write(file, &(lines.join("\n") + "\n"))
 }
 
-fn install_wordpress(home: &Path, dir: &Path, name: &str, settings: &Settings) -> Result<(), String> {
-    let work = home.join("temp").join(format!("wp-{name}"));
+fn install_wordpress(home: &Path, dir: &Path, req: &Request, settings: &Settings, progress: Progress) -> Result<(), String> {
+    let work = home.join("temp").join(format!("wp-{}", req.name));
     let _ = fs::remove_dir_all(&work);
     io(fs::create_dir_all(&work), &work)?;
     let zip = work.join("wordpress.zip");
-    download("https://wordpress.org/latest.zip", &zip)?;
+    let url = match req.version.as_str() {
+        "" => "https://wordpress.org/latest.zip".to_string(),
+        v => format!("https://wordpress.org/wordpress-{v}.zip"),
+    };
+    download(&url, &zip, "WordPress", progress)?;
+    progress(None, t!("Unpacking…"));
     let mut tar = Command::new(system32("tar.exe"));
     tar.arg("-x").arg("-f").arg(&zip).arg("-C").arg(&work);
-    run_logged(home, tar, "WordPress arşivini açma")?;
+    run(home, tar, "tar", progress)?;
     io(fs::rename(work.join("wordpress"), dir), dir)?;
     let _ = fs::remove_dir_all(&work);
 
-    // wp-config.php: veritabanı + resmi API'den benzersiz güvenlik anahtarları.
+    // wp-config.php: the database plus unique security keys from the official API.
     let sample = io(fs::read_to_string(dir.join("wp-config-sample.php")), dir)?;
     let salts = fetch_text("https://api.wordpress.org/secret-key/1.1/salt/")?;
     let keys: Vec<&str> = salts.lines().filter_map(|l| l.split('\'').nth(3)).collect();
     let mut config = sample
-        .replace("database_name_here", &db_name(name))
+        .replace("database_name_here", &db_name(&req.name))
         .replace("username_here", "root")
         .replace("'password_here'", "''")
         .replace("'localhost'", &format!("'127.0.0.1:{}'", settings.db_port));
@@ -141,21 +241,23 @@ fn install_wordpress(home: &Path, dir: &Path, name: &str, settings: &Settings) -
     write(&dir.join("wp-config.php"), &config)
 }
 
-fn install_composer_project(home: &Path, dir: &Path, package: &str, settings: &Settings) -> Result<(), String> {
-    let phar = composer(home)?;
-    let mut cmd = php_cli(home, settings)?;
-    cmd.arg(&phar)
-        .args(["create-project", package])
-        .arg(dir)
-        .args(["--no-interaction", "--prefer-dist", "--no-progress"]);
-    run_logged(home, cmd, &format!("composer create-project {package}"))
+fn install_composer_project(home: &Path, dir: &Path, package: &str, req: &Request, settings: &Settings, progress: Progress) -> Result<(), String> {
+    let phar = composer(home, progress)?;
+    progress(None, t!("Resolving {package}…", package = package));
+    let mut cmd = php_cli(home, settings, &req.php)?;
+    cmd.arg(&phar).args(["create-project", package]).arg(dir);
+    if !req.version.is_empty() {
+        cmd.arg(&req.version);
+    }
+    cmd.args(["--no-interaction", "--prefer-dist", "--no-progress"]);
+    run(home, cmd, &format!("composer create-project {package}"), progress)
 }
 
-/// Laravel/Symfony gibi çatıları kendi veritabanına bağlar.
-fn configure(home: &Path, id: &str, dir: &Path, name: &str, settings: &Settings, db: Option<&Db>) -> Result<(), String> {
+/// Connects frameworks such as Laravel and Symfony to their database.
+fn configure(home: &Path, dir: &Path, req: &Request, settings: &Settings, db: Option<&Db>, progress: Progress) -> Result<(), String> {
     let Some(db) = db else { return Ok(()) };
-    let database = db_name(name);
-    match id {
+    let database = db_name(&req.name);
+    match req.template.as_str() {
         "laravel" => {
             env_set(
                 &dir.join(".env"),
@@ -168,9 +270,10 @@ fn configure(home: &Path, id: &str, dir: &Path, name: &str, settings: &Settings,
                     ("DB_PASSWORD", String::new()),
                 ],
             )?;
-            let mut cmd = php_cli(home, settings)?;
+            progress(None, t!("Running database migrations…"));
+            let mut cmd = php_cli(home, settings, &req.php)?;
             cmd.current_dir(dir).args(["artisan", "migrate", "--force"]);
-            run_logged(home, cmd, "Laravel migrate")
+            run(home, cmd, "php artisan migrate", progress)
         }
         "symfony" => env_set(
             &dir.join(".env.local"),
@@ -180,35 +283,48 @@ fn configure(home: &Path, id: &str, dir: &Path, name: &str, settings: &Settings,
     }
 }
 
-/// Şablondan projeyi kurar. Hata olursa yarım kalan klasör silinir (veritabanı korunur).
-pub fn create(home: &Path, id: &str, name: &str, settings: &Settings, db: Option<&Db>) -> Result<String, String> {
-    let t = template(id).ok_or("Bilinmeyen şablon.")?;
-    if !valid_name(name) {
-        return Err("Proje adı yalnızca küçük harf (a-z), rakam ve tire içerebilir.".into());
+/// Installs the project from its template. On error the half-made folder is removed (the database is kept).
+/// `settings` must already map the project to `req.php`.
+pub fn create(home: &Path, req: &Request, settings: &Settings, db: Option<&Db>, progress: Progress) -> Result<String, String> {
+    let t = template(&req.template).ok_or_else(|| t!("Unknown template."))?;
+    if !valid_name(&req.name) {
+        return Err(t!("A project name may only contain lowercase letters (a-z), digits and hyphens."));
     }
-    let dir = home.join("www").join(name);
+    // The version goes into a URL and a Composer argument: digits, dots and * only.
+    if !req.version.bytes().all(|b| b.is_ascii_digit() || b == b'.' || b == b'*') {
+        return Err(t!("Invalid version."));
+    }
+    if !crate::core::versions(home, "php").contains(&req.php) {
+        return Err(t!("{folder} is not installed.", folder = req.php));
+    }
+    let dir = home.join("www").join(&req.name);
     if dir.exists() {
-        return Err(format!("{} zaten var.", dir.display()));
+        return Err(t!("{path} already exists.", path = dir.display()));
     }
-    if t.needs_db && db.is_none() && !settings.mysql.is_empty() {
-        return Err(format!("{} veritabanı ister; önce servisleri başlatın.", t.name));
+    let blank = req.template == "blank";
+    let wants_db = (t.needs_db || req.template == "symfony" || (blank && req.with_db)) && !settings.mysql.is_empty();
+    if wants_db && db.is_none() && (t.needs_db || blank) {
+        return Err(t!("{name} needs a database; start the services first.", name = t.name));
     }
-    if let Some(db) = db.filter(|_| t.needs_db || id == "symfony") {
-        db.create(&db_name(name))?;
+    let db = db.filter(|_| wants_db);
+    if let Some(db) = db {
+        progress(None, t!("Creating the database…"));
+        db.create(&db_name(&req.name))?;
     }
-    let installed = match (id, t.package) {
-        ("blank", _) => create_php_project(home, name, settings, db.is_some()),
-        ("wordpress", _) => install_wordpress(home, &dir, name, settings),
-        (_, Some(package)) => install_composer_project(home, &dir, package, settings),
-        _ => Err("Bilinmeyen şablon.".into()),
+    let installed = match (req.template.as_str(), t.package) {
+        ("blank", _) => create_php_project(home, &req.name, settings, db.is_some()),
+        ("wordpress", _) => install_wordpress(home, &dir, req, settings, progress),
+        (_, Some(package)) => install_composer_project(home, &dir, package, req, settings, progress),
+        _ => Err(t!("Unknown template.")),
     }
-    .and_then(|_| configure(home, id, &dir, name, settings, db));
+    .and_then(|_| configure(home, &dir, req, settings, db, progress));
     if let Err(e) = installed {
         let _ = fs::remove_dir_all(&dir);
         return Err(e);
     }
-    write_project_info(home, name, settings, db.is_some())?;
-    Ok(format!("{} kuruldu: {}", t.name, settings.url(name)))
+    progress(Some(100), t!("Finishing…"));
+    write_project_info(home, &req.name, settings, db.is_some())?;
+    Ok(t!("{name} is ready: {url}", name = req.name, url = settings.url(&req.name)))
 }
 
 #[cfg(test)]
@@ -225,25 +341,42 @@ mod tests {
         assert_eq!(text, "APP_NAME=x\nDB_HOST=127.0.0.1\nDB_CONNECTION=mysql\nDB_PORT=3307\n");
     }
 
-    /// İnternet + gerçek PHP/MySQL ister: `cargo test quickapp -- --ignored`
+    /// Needs internet: Packagist and wordpress.org list versions. `cargo test quickapp -- --ignored`
     #[test]
     #[ignore]
-    fn wordpress_and_laravel() {
+    fn version_lists() {
+        let symfony = versions("symfony").unwrap();
+        assert!(symfony.len() >= 3 && symfony[0].0.ends_with(".*"), "{:?}", symfony.first());
+        assert!(!versions("wordpress").unwrap().is_empty());
+        assert!(versions("blank").unwrap().is_empty());
+    }
+
+    /// Needs internet + real PHP/MySQL: `cargo test quickapp -- --ignored`
+    #[test]
+    #[ignore]
+    fn wordpress_laravel_symfony() {
         let home = home();
         let mut s = Settings::load(&home);
         s.port = 18083;
         s.db_port = 13306;
         let stack = Stack::start(&home, &s).unwrap();
         let db = stack.db.clone();
-        for id in ["wordpress", "laravel"] {
-            let name = format!("qa-{id}-{}", std::process::id());
-            let result = create(&home, id, &name, &s, db.as_ref());
-            let dir = home.join("www").join(&name);
-            let _ = fs::remove_dir_all(&dir);
+        for (id, version) in [("wordpress", ""), ("laravel", ""), ("symfony", "7.3.*")] {
+            let req = Request {
+                template: id.into(),
+                name: format!("qa-{id}-{}", std::process::id()),
+                version: version.into(),
+                php: s.php.clone(),
+                with_db: false,
+            };
+            let steps = std::cell::Cell::new(0);
+            let result = create(&home, &req, &s, db.as_ref(), &|_, _| steps.set(steps.get() + 1));
+            let _ = fs::remove_dir_all(home.join("www").join(&req.name));
             if let Some(db) = &db {
-                let _ = db.query(&format!("DROP DATABASE IF EXISTS `{}`", db_name(&name)));
+                let _ = db.query(&format!("DROP DATABASE IF EXISTS `{}`", db_name(&req.name)));
             }
             result.unwrap();
+            assert!(steps.get() > 2, "{id}: no progress reported");
         }
         drop(stack);
     }

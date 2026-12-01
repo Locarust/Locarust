@@ -1,55 +1,64 @@
 # Locarust
 
-Free, open-source local development environment for Windows, written in Rust. Runs Nginx or Apache, PHP (multiple versions, per project), MySQL, MariaDB, PostgreSQL, Redis, Memcached and Mailpit, with one-click WordPress, Laravel and Symfony projects, local HTTPS, backups and a tray app.
+Free, open-source local development environment for Windows, written in Rust. Runs Nginx or Apache, PHP (multiple versions, per project), MySQL, MariaDB, PostgreSQL, Redis, Memcached and Mailpit, with one-click WordPress, Laravel, Symfony, Drupal, CodeIgniter and CakePHP projects, local HTTPS, backups and a tray app.
 
-PHP ile proje geliştirenler için Rust ile yazılmış, ömür boyu ücretsiz ve açık kaynak (MIT) yerel geliştirme ortamı. Laragon, XAMPP ve WAMP'ın yaptığı işi lisans ücreti, açılır reklam ve internet doğrulaması olmadan yapar.
+No license fee, no pop-up ads, no online activation: what Laragon, XAMPP and WAMP do, without the strings. MIT licensed.
 
-## İndir ve kur
+[Türkçe](README.tr.md)
 
-[Releases](https://github.com/slaweally/Locarust/releases/latest) sayfasından `Locarust-x.y.z-setup.exe` dosyasını indirip çalıştırın. Yönetici yetkisi gerekmez; varsayılan klasör `C:\Locarust`.
+## Download and install
 
-Paket şunlarla gelir: **nginx 1.30**, **PHP 8.5 ve 8.3**, **MySQL 8.4**.
+Get `Locarust-x.y.z-setup.exe` from [Releases](https://github.com/slaweally/Locarust/releases/latest) and run it. No admin rights needed; the default folder is `C:\Locarust`.
 
-## Neler yapar
+The installer ships **nginx**, **PHP** and **MySQL 8.4**. Everything else (Apache, other PHP versions, MariaDB, PostgreSQL, Redis, Memcached, Mailpit, Node.js, Python, Go) is a click away in the **Components** tab, downloaded from the official source and verified with SHA-256.
 
-- **Sürüm seçimi:** `bin\<servis>\<sürüm>` altındaki her klasör bir sürümdür; arayüzden seçilir, çalışırken değiştirilirse servisler yeni sürümle yeniden başlar.
-- **Otomatik siteler:** `www` altındaki her klasör `http://<klasör>.slw` adresinde açılır. `public` klasörü varsa (Laravel, Symfony) site kökü odur.
-- **Proje sihirbazı:** klasörü, isteğe bağlı aynı adlı veritabanını ve hosts kaydını tek tıkla oluşturur; bağlantı bilgileri projedeki `locarust.txt` dosyasına yazılır (dışarıdan erişilemez, git'e girmez).
-- **Yedekleme:** proje dosyaları **ve** veritabanı tek zip'te; ayrıca tüm veritabanlarının tam yedeği. Geri yükleme var olan hiçbir proje veya veritabanının üzerine yazmaz.
-- **Çökmeye dayanıklı:**
-  - Çöken servis otomatik yeniden başlatılır.
-  - MySQL hiçbir zaman öldürülerek kapatılmaz (tablo bozulmasının bir numaralı nedeni).
-  - Locarust çökse bile arkada sahipsiz süreç kalmaz.
-  - Önceki oturumdan kalan süreçler temizlenir; başka programlara (ör. Laragon) dokunulmaz.
-- **Güvenli hosts düzenleme:** önce yedek alınır, yalnızca Locarust'ın kendi etiketli satırları eklenir/silinir; tek yönetici onayıyla eşitlenir.
-- **Ayarlar asla bozulmaz:** nginx, php.ini ve my.ini her başlatmada yeniden üretilir. Kendi ayarlarınız `etc\php\custom.ini` ve `etc\mysql\custom.ini` dosyalarında kalır.
-- **Otomatik güncelleme:** yeni sürüm GitHub'da yayımlanınca arayüzde bildirim çıkar; tek tıkla indirilir, SHA-256 özeti doğrulanır ve kurulur.
+## What it does
 
-## Klasörler
+- **Version switching:** every folder under `bin\<service>\<version>` is a version; pick one in the app or the tray menu and running services restart on it.
+- **Per-project PHP:** each project can run on its own PHP version, side by side.
+- **Automatic sites:** every folder in `www` opens at `http://<folder>.slw` (and `https://` with local HTTPS on). A `public` folder (Laravel, Symfony) becomes the document root.
+- **Quick app:** WordPress, Laravel, Symfony, Drupal, CodeIgniter and CakePHP. You pick the framework version and the PHP version; a progress bar follows the download and Composer install. The database and config file are prepared for you.
+- **Backups:** project files **and** database in one zip, plus full database backups. Restoring never overwrites an existing project or database.
+- **Crash-proof:**
+  - A crashed service restarts by itself.
+  - MySQL is never killed (the number one cause of corrupted tables); it is always shut down gracefully.
+  - Even if Locarust crashes, no orphan processes are left behind.
+  - Leftovers from a previous session are cleaned up; other programs (e.g. Laragon) are never touched.
+- **Safe hosts editing:** a backup first, then only Locarust's own tagged lines are added or removed, with a single admin prompt.
+- **Your settings survive:** nginx, Apache, php.ini and my.ini are regenerated on every start. Your own settings live in `etc\*\custom.*` files that Locarust never touches.
+- **Automatic updates:** when a new version is published on GitHub, the app offers it; one click downloads it, verifies its SHA-256 digest and installs it.
+- **Languages:** English and Turkish built in. New languages come straight from the [`lang`](lang) folder on GitHub, no new release needed.
 
-| Klasör | İçerik |
+## Translations
+
+Translations live in [`lang/`](lang): one JSON file per language. Copy `en.json`, translate the values and open a pull request. Missing entries fall back to English, so a partial translation is welcome. See [lang/README.md](lang/README.md).
+
+## Folders
+
+| Folder | Contents |
 |---|---|
-| `bin` | Servis sürümleri (nginx, php, mysql) |
-| `www` | Projeleriniz |
-| `data` | Veritabanı dosyaları (sürüm başına ayrı) |
-| `backups` | Yedek zip'leri |
-| `etc` | Üretilen ayarlar ve sizin `custom.ini` dosyalarınız |
-| `logs` | Servis günlükleri |
+| `bin` | Service versions |
+| `www` | Your projects |
+| `data` | Database files (one folder per version line) |
+| `backups` | Backup zips |
+| `etc` | Generated config and your `custom.*` files |
+| `logs` | Service logs |
 
-Kaldırma işlemi `www`, `data`, `backups` ve `etc` klasörlerini silmez.
+Uninstalling never deletes `www`, `data`, `backups` or `etc`.
 
-## Geliştirme
+## Development
 
 ```powershell
-cargo run                     # servisler proje içindeki runtime\ klasöründen çalışır
-cargo test -- --include-ignored --test-threads=1   # gerçek nginx/PHP/MySQL ile uçtan uca testler
-powershell -ExecutionPolicy Bypass -File scripts\build-release.ps1   # kurulum paketi
+cargo run                     # services run from the runtime\ folder inside the project
+cargo test                    # unit tests; also keeps lang/en.json in sync with the code
+cargo test -- --include-ignored --test-threads=1   # end-to-end tests with real nginx/PHP/MySQL
+powershell -ExecutionPolicy Bypass -File scripts\build-release.ps1   # installer
 ```
 
-`runtime\bin` altına geliştirmede kullanılacak servis sürümleri konur (git'e girmez).
+Put the service versions used during development under `runtime\bin` (not tracked by git).
 
-## Lisans
+## License
 
-[MIT](LICENSE) © Ali Çömez (slaweally)
+[MIT](LICENSE) © Ali Çömez ([slaweally](https://comez.dev))
 
-Paketle gelen nginx (BSD-2), PHP (PHP License) ve MySQL (GPLv2) kendi lisanslarıyla dağıtılır; kaynak kodları resmi sitelerindedir.
+The bundled nginx (BSD-2), PHP (PHP License) and MySQL (GPLv2) are distributed under their own licenses; their source code is on their official sites.

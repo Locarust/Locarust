@@ -1,4 +1,4 @@
-//! Windows API'nin kullandığımız küçük parçası.
+//! The small part of the Windows API we use.
 
 use std::ffi::OsString;
 use std::os::windows::ffi::OsStringExt;
@@ -18,11 +18,11 @@ use windows_sys::Win32::System::Threading::{
     EVENT_MODIFY_STATE, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_TERMINATE,
 };
 
-/// İçine konan süreçler (ve onların alt süreçleri) bu nesne kapanınca Windows tarafından öldürülür.
-/// Locarust çökse ya da Görev Yöneticisi'nden kapatılsa bile arkada sahipsiz nginx/php/mysqld kalmaz.
+/// Processes put in it (and their children) are killed by Windows when this object closes.
+/// Even if Locarust crashes or is ended from Task Manager, no orphan nginx/php/mysqld is left.
 pub struct Job(HANDLE);
 
-// HANDLE yalnızca bir çekirdek nesnesi numarasıdır; iş parçacıkları arasında taşınabilir.
+// A HANDLE is just a kernel object number; it can move between threads.
 unsafe impl Send for Job {}
 
 impl Job {
@@ -30,7 +30,7 @@ impl Job {
         unsafe {
             let handle = CreateJobObjectW(std::ptr::null(), std::ptr::null());
             if handle.is_null() {
-                return Err("Windows Job Object oluşturulamadı.".into());
+                return Err("CreateJobObject failed.".into());
             }
             let job = Job(handle);
             let mut info: JOBOBJECT_EXTENDED_LIMIT_INFORMATION = std::mem::zeroed();
@@ -42,14 +42,14 @@ impl Job {
                 std::mem::size_of_val(&info) as u32,
             );
             if ok == 0 {
-                return Err("Windows Job Object ayarlanamadı.".into());
+                return Err("SetInformationJobObject failed.".into());
             }
             Ok(job)
         }
     }
 
-    // ponytail: spawn ile atama arasında mikro saniyelik bir aralık var; o arada açılan
-    // torun süreç job dışında kalabilir. Sorun olursa CREATE_SUSPENDED + ResumeThread'e geç.
+    // ponytail: there are microseconds between spawn and assignment; a grandchild started in
+    // that gap can escape the job. If that ever bites, switch to CREATE_SUSPENDED + ResumeThread.
     pub fn add(&self, child: &Child) {
         unsafe {
             AssignProcessToJobObject(self.0, child.as_raw_handle() as HANDLE);
@@ -65,8 +65,8 @@ impl Drop for Job {
     }
 }
 
-/// MySQL ve MariaDB Windows'ta "MySQLShutdown<pid>" olayı tetiklenince düzgün kapanır.
-/// Parola gerektirmez; öldürmenin aksine InnoDB verisini bozmaz.
+/// MariaDB on Windows shuts down cleanly when the "MySQLShutdown<pid>" event is set.
+/// Needs no password and, unlike killing, never corrupts InnoDB data.
 pub fn signal_mysql_shutdown(pid: u32) -> bool {
     let name: Vec<u16> = format!("MySQLShutdown{pid}").encode_utf16().chain([0]).collect();
     unsafe {
@@ -80,7 +80,7 @@ pub fn signal_mysql_shutdown(pid: u32) -> bool {
     }
 }
 
-/// Exe yolu `dir` altında olan çalışan süreçler: (pid, exe yolu).
+/// Running processes whose exe is under `dir`: (pid, exe path).
 pub fn processes_under(dir: &Path) -> Vec<(u32, PathBuf)> {
     let prefix = dir.to_string_lossy().to_lowercase().replace('/', "\\");
     let mut found = Vec::new();
@@ -113,7 +113,7 @@ pub fn processes_under(dir: &Path) -> Vec<(u32, PathBuf)> {
     found
 }
 
-/// Sürecin RAM'de kapladığı alan (working set), bayt. Okunamazsa 0.
+/// The process's working set in bytes; 0 when unreadable.
 pub fn working_set(pid: u32) -> u64 {
     use windows_sys::Win32::System::ProcessStatus::{K32GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS};
     unsafe {
@@ -139,7 +139,7 @@ pub fn kill(pid: u32) {
     }
 }
 
-/// Dosya adlarında kullanılacak yerel zaman: 2026-12-01_14-30-05
+/// Local time for file names: 2026-12-01_14-30-05
 pub fn stamp() -> String {
     let mut t: SYSTEMTIME = unsafe { std::mem::zeroed() };
     unsafe { GetLocalTime(&mut t) };
@@ -149,7 +149,7 @@ pub fn stamp() -> String {
     )
 }
 
-/// HKCU\Environment içindeki değişken: (değer, kayıt türü). Değer genişletilmeden okunur (%USERPROFILE% korunur).
+/// A variable in HKCU\Environment: (value, registry type). Read unexpanded (%USERPROFILE% is kept).
 pub fn user_env(name: &str) -> Option<(String, u32)> {
     use windows_sys::Win32::System::Registry::*;
     let (key, value) = (to_wide("Environment"), to_wide(name));
@@ -169,7 +169,7 @@ pub fn user_env(name: &str) -> Option<(String, u32)> {
     }
 }
 
-/// HKCU\Environment içine yazar ve açık programlara ortamın değiştiğini duyurur.
+/// Writes to HKCU\Environment and tells running programs the environment changed.
 pub fn set_user_env(name: &str, value: &str, kind: u32) -> Result<(), String> {
     use windows_sys::Win32::System::Registry::*;
     use windows_sys::Win32::UI::WindowsAndMessaging::{SendMessageTimeoutW, HWND_BROADCAST, SMTO_ABORTIFHUNG, WM_SETTINGCHANGE};
@@ -178,7 +178,7 @@ pub fn set_user_env(name: &str, value: &str, kind: u32) -> Result<(), String> {
     unsafe {
         let rc = RegSetKeyValueW(HKEY_CURRENT_USER, key.as_ptr(), name_w.as_ptr(), kind, data.as_ptr().cast(), (data.len() * 2) as u32);
         if rc != 0 {
-            return Err(format!("PATH yazılamadı (kod {rc})."));
+            return Err(t!("Could not write PATH (code {code}).", code = rc));
         }
         let env = to_wide("Environment");
         SendMessageTimeoutW(HWND_BROADCAST, WM_SETTINGCHANGE, 0, env.as_ptr() as isize, SMTO_ABORTIFHUNG, 5000, std::ptr::null_mut());

@@ -1,7 +1,7 @@
-//! Yedekler: proje dosyaları + veritabanı tek zip'te. Zip için Windows 10+ ile gelen tar.exe kullanılır.
+//! Backups: project files + database in one zip, written with the tar.exe that ships with Windows 10+.
 //!
-//! Proje yedeği:  backups/<proje>_<zaman>.zip  -> <proje>/... + database.sql (varsa)
-//! Tam DB yedeği: backups/_databases_<zaman>.zip -> <db>.sql (her veritabanı ayrı)
+//! Project backup:   backups/<project>_<time>.zip  -> <project>/... + database.sql (if any)
+//! Database backup:  backups/_databases_<time>.zip -> <db>.sql (one per database)
 
 use crate::core::{hidden, io, valid_name};
 use crate::mysql::{db_name, Db};
@@ -12,7 +12,7 @@ use std::process::Command;
 const DB_FILE: &str = "database.sql";
 
 fn tar() -> Command {
-    // Git'in GNU tar'ı zip yazamaz; Windows'un kendi bsdtar'ı açıkça seçilir.
+    // Git's GNU tar cannot write zip; pick Windows' own bsdtar explicitly.
     let root = std::env::var_os("SystemRoot").unwrap_or_else(|| "C:\\Windows".into());
     let mut cmd = Command::new(PathBuf::from(root).join("System32\\tar.exe"));
     hidden(&mut cmd);
@@ -32,7 +32,7 @@ pub fn backups_dir(home: &Path) -> PathBuf {
     home.join("backups")
 }
 
-/// İş bitince (hata olsa da) silinen geçici klasör.
+/// A temporary folder deleted when the work ends (even on error).
 struct Scratch(PathBuf);
 
 impl Scratch {
@@ -49,11 +49,11 @@ impl Drop for Scratch {
     }
 }
 
-/// Projenin klasörünü ve (sunucu çalışıyorsa ve varsa) aynı adlı veritabanını yedekler.
+/// Backs up the project folder and (when the server runs and it exists) the database of the same name.
 pub fn backup_project(home: &Path, name: &str, db: Option<&Db>) -> Result<PathBuf, String> {
     let www = home.join("www");
     if !valid_name(name) || !www.join(name).is_dir() {
-        return Err(format!("{name} projesi bulunamadı."));
+        return Err(t!("Project {name} was not found.", name = name));
     }
     let out_dir = backups_dir(home);
     io(fs::create_dir_all(&out_dir), &out_dir)?;
@@ -61,7 +61,7 @@ pub fn backup_project(home: &Path, name: &str, db: Option<&Db>) -> Result<PathBu
     let scratch = Scratch::new(home, "backup")?;
 
     let mut cmd = tar();
-    // node_modules yeniden kurulabilir ve yedeği onlarca kat büyütür.
+    // node_modules can be reinstalled and would make the backup many times larger.
     cmd.args(["-a", "-c", "-f"]).arg(&out).args(["--exclude", "node_modules", "-C"]).arg(&www).arg(name);
     if let Some(db) = db {
         let database = db_name(name);
@@ -77,11 +77,11 @@ pub fn backup_project(home: &Path, name: &str, db: Option<&Db>) -> Result<PathBu
     Ok(out)
 }
 
-/// Sistem dışındaki tüm veritabanlarını, her biri ayrı .sql olacak şekilde tek zip'e alır.
+/// Puts every non-system database into one zip, one .sql file each.
 pub fn backup_databases(home: &Path, db: &Db) -> Result<PathBuf, String> {
     let names = db.databases()?;
     if names.is_empty() {
-        return Err("Yedeklenecek veritabanı yok.".into());
+        return Err(t!("There is no database to back up."));
     }
     let scratch = Scratch::new(home, "backup")?;
     for name in &names {
@@ -96,7 +96,7 @@ pub fn backup_databases(home: &Path, db: &Db) -> Result<PathBuf, String> {
     Ok(out)
 }
 
-/// Tek bir veritabanını <ad>_<zaman>.zip olarak yedekler (silme öncesi güvenlik ağı).
+/// Backs up a single database (the safety net before deleting it).
 pub fn backup_database(home: &Path, db: &Db, name: &str) -> Result<PathBuf, String> {
     let scratch = Scratch::new(home, "backup")?;
     db.dump(name, &scratch.0.join(format!("{name}.sql")))?;
@@ -109,7 +109,7 @@ pub fn backup_database(home: &Path, db: &Db, name: &str) -> Result<PathBuf, Stri
     Ok(out)
 }
 
-/// Yedek klasöründeki zip'ler, en yeni en üstte.
+/// Zips in the backup folder, newest first.
 pub fn list(home: &Path) -> Vec<String> {
     let mut found: Vec<String> = fs::read_dir(backups_dir(home))
         .into_iter()
@@ -118,17 +118,17 @@ pub fn list(home: &Path) -> Vec<String> {
         .filter_map(|e| e.file_name().into_string().ok())
         .filter(|n| n.ends_with(".zip"))
         .collect();
-    // Zaman damgası adın sonunda olduğu için ters alfabetik = yeniden eskiye (proje içinde).
+    // The timestamp ends the name, so reverse alphabetical = newest to oldest (per project).
     found.sort_by(|a, b| b.cmp(a));
     found
 }
 
-/// Hiçbir şeyin üzerine yazmaz: proje klasörü ya da veritabanı zaten varsa durur.
-/// Tam DB yedeğinde var olmayan veritabanlarını geri yükler, var olanları atlar.
+/// Never overwrites anything: stops if the project folder or database already exists.
+/// From a full database backup it restores the missing databases and skips existing ones.
 pub fn restore(home: &Path, zip: &str, db: Option<&Db>) -> Result<String, String> {
     let file = backups_dir(home).join(zip);
     if zip.contains(['/', '\\']) || !file.is_file() {
-        return Err(format!("{zip} bulunamadı."));
+        return Err(t!("{file} was not found.", file = zip));
     }
     let scratch = Scratch::new(home, "restore")?;
     let mut cmd = tar();
@@ -150,7 +150,7 @@ pub fn restore(home: &Path, zip: &str, db: Option<&Db>) -> Result<String, String
     let existing = match (&db, sql.is_empty()) {
         (_, true) => Vec::new(),
         (Some(db), false) => db.databases()?,
-        (None, false) => return Err("Yedekte veritabanı var; önce MySQL'i başlatın.".into()),
+        (None, false) => return Err(t!("The backup contains a database; start MySQL first.")),
     };
     let mut skipped = Vec::new();
     let mut imports = Vec::new();
@@ -169,10 +169,10 @@ pub fn restore(home: &Path, zip: &str, db: Option<&Db>) -> Result<String, String
     if let Some(p) = &project {
         let dest = home.join("www").join(p);
         if dest.exists() {
-            return Err(format!("{} zaten var; üzerine yazılmadı. Önce taşıyın veya silin.", dest.display()));
+            return Err(t!("{path} already exists and was not overwritten. Move or delete it first.", path = dest.display()));
         }
         if !skipped.is_empty() {
-            return Err(format!("{} veritabanı zaten var; üzerine yazılmadı.", skipped.join(", ")));
+            return Err(t!("Database {names} already exists and was not overwritten.", names = skipped.join(", ")));
         }
         io(fs::rename(scratch.0.join(p), &dest), &dest)?;
     }
@@ -181,9 +181,10 @@ pub fn restore(home: &Path, zip: &str, db: Option<&Db>) -> Result<String, String
             db.import(file)?;
         }
     }
-    let mut msg = format!("{zip} geri yüklendi.");
+    let mut msg = t!("{file} restored.", file = zip);
     if !skipped.is_empty() {
-        msg.push_str(&format!(" Zaten var olduğu için atlananlar: {}", skipped.join(", ")));
+        msg.push(' ');
+        msg.push_str(&t!("Skipped because they already exist: {names}", names = skipped.join(", ")));
     }
     Ok(msg)
 }

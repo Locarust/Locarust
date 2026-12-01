@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="tr">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -24,167 +24,187 @@
   <img class="band-logo" src="logo.png" alt="" width="34" height="32">
   <div class="band-title">
     <h1>Locarust</h1>
-    <p id="state-text" class="band-state" aria-live="polite">Servisler durdu</p>
+    <p id="state-text" class="band-state" aria-live="polite">Services stopped</p>
   </div>
   <button id="update-btn" class="band-update" type="button" hidden></button>
   <button id="master" class="master" type="button">
-    <svg class="icon"><use href="#i-power"/></svg><span id="master-label">Başlat</span>
+    <svg class="icon"><use href="#i-power"/></svg><span id="master-label">Start</span>
   </button>
 </header>
 
-<nav class="tabs" role="tablist" aria-label="Bölümler">
-  <button role="tab" id="tab-overview" aria-controls="view-overview" aria-selected="true">Genel bakış</button>
-  <button role="tab" id="tab-backups" aria-controls="view-backups" aria-selected="false" tabindex="-1">Yedekler</button>
-  <button role="tab" id="tab-components" aria-controls="view-components" aria-selected="false" tabindex="-1">Bileşenler</button>
-  <button role="tab" id="tab-settings" aria-controls="view-settings" aria-selected="false" tabindex="-1">Ayarlar</button>
+<nav class="tabs" role="tablist" aria-label="Sections">
+  <button role="tab" id="tab-overview" aria-controls="view-overview" aria-selected="true">Overview</button>
+  <button role="tab" id="tab-backups" aria-controls="view-backups" aria-selected="false" tabindex="-1">Backups</button>
+  <button role="tab" id="tab-components" aria-controls="view-components" aria-selected="false" tabindex="-1">Components</button>
+  <button role="tab" id="tab-settings" aria-controls="view-settings" aria-selected="false" tabindex="-1">Settings</button>
 </nav>
 
 <main>
   <section id="view-overview" class="view overview" role="tabpanel" aria-labelledby="tab-overview">
     <div class="col-services">
-      <h2>Servisler</h2>
+      <h2>Services</h2>
       <ul id="services" class="plates"></ul>
-      <h2>Kaynaklar</h2>
+      <h2>Resources</h2>
       <dl id="resources" class="facts">
-        <div><dt>Projeler</dt><dd id="r-projects">–</dd></div>
-        <div><dt>Veritabanları</dt><dd id="r-databases">–</dd></div>
-        <div><dt>Yedekler</dt><dd id="r-backups">–</dd></div>
-        <div><dt>Bellek</dt><dd id="r-memory">–</dd></div>
+        <div><dt>Projects</dt><dd id="r-projects">–</dd></div>
+        <div><dt>Databases</dt><dd id="r-databases">–</dd></div>
+        <div><dt>Backups</dt><dd id="r-backups">–</dd></div>
+        <div><dt>Memory</dt><dd id="r-memory">–</dd></div>
       </dl>
     </div>
 
     <div class="col-projects">
       <div class="section-head">
-        <h2>Projeler <span id="project-count" class="count"></span></h2>
-        <button id="new-project" class="btn" type="button"><svg class="icon"><use href="#i-plus"/></svg>Yeni proje</button>
+        <h2>Projects <span id="project-count" class="count"></span></h2>
+        <button id="new-project" class="btn" type="button"><svg class="icon"><use href="#i-plus"/></svg>New project</button>
       </div>
       <form id="new-form" class="new-form" hidden>
         <label class="field-select">
-          <span class="sr-only">Proje türü</span>
-          <select id="new-template"></select>
+          <span class="sr-only">Project type</span>
+          <select id="new-template" aria-label="Project type"></select>
+        </label>
+        <label class="field-select" id="new-version-wrap" hidden>
+          <span class="sr-only">Version</span>
+          <select id="new-version" aria-label="Version"></select>
+        </label>
+        <label class="field-select">
+          <span class="sr-only">PHP version</span>
+          <select id="new-php" aria-label="PHP version"></select>
         </label>
         <label class="field-inline">
-          <span class="sr-only">Proje adı</span>
-          <input id="new-name" name="name" autocomplete="off" spellcheck="false" placeholder="proje-adi" pattern="[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?" required>
+          <span class="sr-only">Project name</span>
+          <input id="new-name" name="name" autocomplete="off" spellcheck="false" placeholder="project-name" pattern="[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?" required>
           <span class="suffix">.slw</span>
         </label>
-        <label class="check" id="new-db-wrap"><input id="new-db" type="checkbox" checked> Veritabanı</label>
-        <button class="btn btn-primary" type="submit">Oluştur</button>
-        <button class="btn btn-quiet" type="button" id="new-cancel">Vazgeç</button>
-        <p class="hint" id="new-hint">Küçük harf, rakam ve tire. Klasör, veritabanı ve hosts kaydı birlikte oluşur.</p>
+        <label class="check" id="new-db-wrap"><input id="new-db" type="checkbox" checked> Database</label>
+        <button class="btn btn-primary" type="submit">Create</button>
+        <button class="btn btn-quiet" type="button" id="new-cancel">Cancel</button>
+        <p class="hint" id="new-hint">Lowercase letters, digits and hyphens. The folder, database and hosts entry are created together.</p>
+        <div class="new-progress" id="new-progress" hidden>
+          <progress id="new-bar" max="100"></progress>
+          <span id="new-step"></span>
+        </div>
       </form>
       <div class="table-wrap">
         <table class="projects">
-          <thead><tr><th scope="col">Proje</th><th scope="col">Teknoloji</th><th scope="col" class="num">PHP</th><th scope="col" class="num">Boyut</th><th scope="col"><span class="sr-only">İşlemler</span></th></tr></thead>
+          <thead><tr><th scope="col">Project</th><th scope="col">Technology</th><th scope="col" class="num">PHP</th><th scope="col" class="num">Size</th><th scope="col"><span class="sr-only">Actions</span></th></tr></thead>
           <tbody id="projects"></tbody>
         </table>
       </div>
       <div id="hosts-warning" class="inline-warning" hidden>
-        <span>Bazı projelerin hosts kaydı eksik ya da eski.</span>
-        <button class="btn" type="button" data-action="fix-hosts">hosts dosyasını eşitle</button>
+        <span>Some projects have a missing or stale hosts entry.</span>
+        <button class="btn" type="button" data-action="fix-hosts">Sync the hosts file</button>
       </div>
     </div>
   </section>
 
   <section id="view-backups" class="view" role="tabpanel" aria-labelledby="tab-backups" hidden>
     <div class="section-head">
-      <h2>Yedekler</h2>
+      <h2>Backups</h2>
       <div class="row">
-        <button class="btn" type="button" data-action="backup-dbs"><svg class="icon"><use href="#i-archive"/></svg>Tüm veritabanlarını yedekle</button>
-        <button class="btn btn-quiet" type="button" data-open="backups"><svg class="icon"><use href="#i-folder"/></svg>Klasörü aç</button>
+        <button class="btn" type="button" data-action="backup-dbs"><svg class="icon"><use href="#i-archive"/></svg>Back up all databases</button>
+        <button class="btn btn-quiet" type="button" data-open="backups"><svg class="icon"><use href="#i-folder"/></svg>Open folder</button>
       </div>
     </div>
-    <p class="lead">Proje yedeği dosyaları ve veritabanını tek zip'te tutar. Geri yükleme var olan bir projenin ya da veritabanının üzerine asla yazmaz.</p>
+    <p class="lead">A project backup keeps the files and the database in one zip. Restoring never overwrites an existing project or database.</p>
     <ul id="backups" class="backup-list"></ul>
   </section>
 
   <section id="view-components" class="view" role="tabpanel" aria-labelledby="tab-components" hidden>
     <div class="section-head">
-      <h2>Bileşenler</h2>
-      <button class="btn btn-quiet" type="button" data-action="refresh-catalog"><svg class="icon"><use href="#i-refresh"/></svg>Kataloğu yenile</button>
+      <h2>Components</h2>
+      <button class="btn btn-quiet" type="button" data-action="refresh-catalog"><svg class="icon"><use href="#i-refresh"/></svg>Refresh catalog</button>
     </div>
-    <p class="lead">Her bileşenin en kararlı sürümü varsayılan olarak işaretli. İndirilen her dosya resmi kaynağından alınır ve SHA-256 özetiyle doğrulanır.</p>
+    <p class="lead">The most stable version of each component is marked as the default. Every download comes from the official source and is verified with its SHA-256 checksum.</p>
     <div id="components" class="components"></div>
   </section>
 
   <section id="view-settings" class="view" role="tabpanel" aria-labelledby="tab-settings" hidden>
+    <div class="settings-block">
+      <h2>Language</h2>
+      <div class="row">
+        <select id="s-lang" aria-label="Language"></select>
+        <a class="hint" href="#" data-open="translate">Add or improve a translation on GitHub</a>
+      </div>
+    </div>
+
     <form id="settings" class="settings">
       <fieldset>
-        <legend>Web sunucusu</legend>
-        <div class="segmented" role="radiogroup" aria-label="Web sunucusu">
+        <legend>Web server</legend>
+        <div class="segmented" role="radiogroup" aria-label="Web server">
           <label><input type="radio" name="web" value="nginx"> Nginx</label>
           <label><input type="radio" name="web" value="apache"> Apache <span class="hint">(.htaccess)</span></label>
         </div>
       </fieldset>
       <fieldset>
-        <legend>Portlar</legend>
+        <legend>Ports</legend>
         <div class="ports">
           <label><span>Web</span><input name="port" type="number" min="1" max="65535" required></label>
           <label><span>MySQL / MariaDB</span><input name="db_port" type="number" min="1" max="65535" required></label>
           <label><span>PostgreSQL</span><input name="pg_port" type="number" min="1" max="65535" required></label>
           <label><span>Redis</span><input name="redis_port" type="number" min="1" max="65535" required></label>
           <label><span>Memcached</span><input name="memcached_port" type="number" min="1" max="65535" required></label>
-          <label><span>Mailpit arayüzü</span><input name="mail_port" type="number" min="1" max="65535" required></label>
+          <label><span>Mailpit web UI</span><input name="mail_port" type="number" min="1" max="65535" required></label>
           <label><span>Mailpit SMTP</span><input name="smtp_port" type="number" min="1" max="65535" required></label>
           <label><span>HTTPS</span><input name="https_port" type="number" min="1" max="65535" required></label>
         </div>
       </fieldset>
       <fieldset>
-        <legend>Başlangıç</legend>
-        <label class="check"><input name="autostart" type="checkbox"> Locarust açılınca servisleri başlat</label>
-        <label class="check"><input id="s-logon" type="checkbox"> Windows açılınca Locarust'ı tepside başlat</label>
+        <legend>Startup</legend>
+        <label class="check"><input name="autostart" type="checkbox"> Start the services when Locarust opens</label>
+        <label class="check"><input id="s-logon" type="checkbox"> Start Locarust in the tray when Windows starts</label>
       </fieldset>
       <div class="row">
-        <button class="btn btn-primary" type="submit">Kaydet</button>
-        <span class="hint">Servisler çalışıyorsa yeni ayarlarla yeniden başlatılır.</span>
+        <button class="btn btn-primary" type="submit">Save</button>
+        <span class="hint">Running services restart with the new settings.</span>
       </div>
     </form>
 
     <div class="settings-block">
-      <h2>Yerel HTTPS (SSL)</h2>
-      <label class="check"><input id="s-ssl" type="checkbox"> Projeleri https:// ile de sun (nginx ve Apache)</label>
-      <p class="hint" id="ssl-hint">Locarust yerel bir sertifika otoritesi oluşturur ve her projeye kendi sertifikasını verir. Windows bir kez onay ister. Firefox için about:config içinde security.enterprise_roots.enabled açık olmalı.</p>
-      <div class="row"><button class="btn" type="button" id="trust-ca" hidden>Sertifikaya güven</button></div>
+      <h2>Local HTTPS (SSL)</h2>
+      <label class="check"><input id="s-ssl" type="checkbox"> Also serve projects over https:// (nginx and Apache)</label>
+      <p class="hint" id="ssl-hint">Locarust creates a local certificate authority and gives every project its own certificate. Windows asks for confirmation once. For Firefox, security.enterprise_roots.enabled must be on in about:config.</p>
+      <div class="row"><button class="btn" type="button" id="trust-ca" hidden>Trust the certificate</button></div>
     </div>
 
     <div class="settings-block">
-      <h2>Ayar dosyaları</h2>
-      <p class="hint">Not Defteri'nde açılır. Bunlar sizin dosyalarınızdır; Locarust üzerine yazmaz. Kaydettikten sonra "Uygula"ya basın.</p>
+      <h2>Config files</h2>
+      <p class="hint">They open in Notepad. These are your files; Locarust never overwrites them. Press "Apply" after saving.</p>
       <div class="row">
-        <button class="btn btn-quiet" type="button" data-edit="php">php.ini (özel)</button>
-        <button class="btn btn-quiet" type="button" data-edit="mysql">my.ini (özel)</button>
-        <button class="btn btn-quiet" type="button" data-edit="nginx">nginx (özel)</button>
-        <button class="btn btn-quiet" type="button" data-edit="apache">Apache (özel)</button>
-        <button class="btn btn-quiet" type="button" data-edit="hosts">hosts (yönetici)</button>
-        <button class="btn" type="button" data-action="apply">Uygula</button>
+        <button class="btn btn-quiet" type="button" data-edit="php">php.ini (custom)</button>
+        <button class="btn btn-quiet" type="button" data-edit="mysql">my.ini (custom)</button>
+        <button class="btn btn-quiet" type="button" data-edit="nginx">nginx (custom)</button>
+        <button class="btn btn-quiet" type="button" data-edit="apache">Apache (custom)</button>
+        <button class="btn btn-quiet" type="button" data-edit="hosts">hosts (admin)</button>
+        <button class="btn" type="button" data-action="apply">Apply</button>
       </div>
     </div>
 
     <div class="settings-block">
-      <h2>Komut satırı</h2>
-      <label class="check"><input id="s-path" type="checkbox"> php, composer, node, npm, python, go, mysql ve psql'i her terminalde kullan (kullanıcı PATH'i)</label>
-      <p class="hint">Seçili sürümlere giden kısayollar PATH'e bir kez eklenir; sürüm değiştirince oturumu kapatmanız gerekmez.</p>
-      <div class="row"><button class="btn" type="button" data-action="terminal">Terminal aç</button></div>
+      <h2>Command line</h2>
+      <label class="check"><input id="s-path" type="checkbox"> Use php, composer, node, npm, python, go, mysql and psql in every terminal (user PATH)</label>
+      <p class="hint">Shortcuts to the selected versions are added to PATH once; switching versions does not require signing out.</p>
+      <div class="row"><button class="btn" type="button" data-action="terminal">Open terminal</button></div>
     </div>
 
     <div class="settings-block">
-      <h2>Profiller</h2>
-      <p class="hint">Seçili sürümlerin (web sunucusu, PHP, veritabanları, önbellekler, Node, Python, Go) bir kaydı. Tepsi menüsünden de uygulanabilir.</p>
+      <h2>Profiles</h2>
+      <p class="hint">A saved set of the selected versions (web server, PHP, databases, caches, Node, Python, Go). Can also be applied from the tray menu.</p>
       <ul id="profiles" class="profile-list"></ul>
       <form id="profile-form" class="row">
-        <label class="sr-only" for="profile-name">Profil adı</label>
-        <input id="profile-name" maxlength="40" placeholder="ör. Eski müşteri (PHP 7.4)" required>
-        <button class="btn" type="submit">Şu anki sürümleri kaydet</button>
+        <label class="sr-only" for="profile-name">Profile name</label>
+        <input id="profile-name" maxlength="40" placeholder="e.g. Old client (PHP 7.4)" required>
+        <button class="btn" type="submit">Save the current versions</button>
       </form>
     </div>
 
     <div class="settings-block">
-      <h2>Klasörler</h2>
+      <h2>Folders</h2>
       <div class="row">
         <button class="btn btn-quiet" type="button" data-open="www"><svg class="icon"><use href="#i-folder"/></svg>www</button>
-        <button class="btn btn-quiet" type="button" data-open="logs"><svg class="icon"><use href="#i-folder"/></svg>Günlükler</button>
-        <button class="btn btn-quiet" type="button" data-open="etc"><svg class="icon"><use href="#i-folder"/></svg>Ayar dosyaları</button>
-        <button class="btn btn-quiet" type="button" data-action="fix-hosts">hosts dosyasını eşitle</button>
+        <button class="btn btn-quiet" type="button" data-open="logs"><svg class="icon"><use href="#i-folder"/></svg>Logs</button>
+        <button class="btn btn-quiet" type="button" data-open="etc"><svg class="icon"><use href="#i-folder"/></svg>Config files</button>
+        <button class="btn btn-quiet" type="button" data-action="fix-hosts">Sync the hosts file</button>
       </div>
     </div>
   </section>
@@ -192,8 +212,20 @@
 
 <footer class="statusbar">
   <p id="message" role="status" aria-live="polite"></p>
-  <span id="version" class="version"></span>
+  <span class="statusbar-end">
+    <a class="author" href="#" data-open="author" title="comez.dev">Slaweally</a>
+    <span id="version" class="version"></span>
+  </span>
 </footer>
+
+<dialog id="lang-dialog" class="lang-dialog" aria-labelledby="lang-title">
+  <h2 id="lang-title">Choose your language</h2>
+  <p class="hint">You can change it later in Settings.</p>
+  <form method="dialog">
+    <select id="lang-first" aria-label="Language"></select>
+    <button class="btn btn-primary" type="submit">Continue</button>
+  </form>
+</dialog>
 
 <script src="app.js"></script>
 </body>

@@ -4,8 +4,35 @@ const { invoke } = window.__TAURI__.core;
 const { listen } = window.__TAURI__.event;
 const $ = (id) => document.getElementById(id);
 
+// ---------- Translations ----------
+// The English text is the key; lang/<code>.json maps it. Missing entries stay English.
+
+let dict = {};
+let locale = "en";
+
+/** t("{name} restarted.", { name }) */
+function t(text, vars = {}) {
+  const out = dict[text] || text;
+  return out.replace(/\{(\w+)\}/g, (m, k) => (k in vars ? vars[k] : m));
+}
+
+/** Translates the static page: text nodes plus title, placeholder and aria-label. */
+function translatePage() {
+  const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+    const key = node.nodeValue.trim();
+    if (key && dict[key]) node.nodeValue = node.nodeValue.replace(key, dict[key]);
+  }
+  for (const el of document.querySelectorAll("[title], [placeholder], [aria-label]")) {
+    for (const attr of ["title", "placeholder", "aria-label"]) {
+      const key = el.getAttribute(attr);
+      if (key && dict[key]) el.setAttribute(attr, dict[key]);
+    }
+  }
+}
+
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
-const number = new Intl.NumberFormat("tr-TR", { maximumFractionDigits: 1 });
+let number = new Intl.NumberFormat("en", { maximumFractionDigits: 1 });
 function bytes(n) {
   if (!n) return "0 MB";
   const units = ["B", "KB", "MB", "GB", "TB"];
@@ -23,7 +50,7 @@ function say(text, tone = "") {
   el.dataset.tone = tone;
 }
 
-/** Bir işlemi düğmeyi meşgul göstererek çalıştırır; sonucu durum çubuğuna yazar. */
+/** Runs a command with the button marked busy; writes the result to the status bar. */
 async function run(button, command, args, pending) {
   if (button) { button.disabled = true; button.setAttribute("aria-busy", "true"); }
   if (pending) say(pending);
@@ -39,7 +66,7 @@ async function run(button, command, args, pending) {
   }
 }
 
-// ---------- Servisler ----------
+// ---------- Services ----------
 
 async function refreshServices() {
   const data = await invoke("services");
@@ -50,71 +77,77 @@ async function refreshServices() {
 
   $("services").innerHTML = data.items.map((s) => {
     const state = phase === "starting" ? "starting" : !running || s.paused ? "off" : s.ok ? "on" : "down";
-    const label = { on: "çalışıyor", off: s.paused ? "durduruldu" : "kapalı", starting: "başlatılıyor", down: "toparlanıyor" }[state];
+    const label = { on: t("running"), off: s.paused ? t("stopped") : t("off"), starting: t("starting"), down: t("recovering") }[state];
+    const restartLabel = s.paused ? t("Start") : t("Restart");
     const actions = running ? `<span class="plate-actions">
-        <button class="icon-btn" type="button" data-svc="restart" data-name="${esc(s.id)}" title="${s.paused ? "Başlat" : "Yeniden başlat"}" aria-label="${esc(s.name)} ${s.paused ? "başlat" : "yeniden başlat"}">${icon(s.paused ? "power" : "refresh")}</button>
-        ${s.stoppable && !s.paused ? `<button class="icon-btn" type="button" data-svc="stop" data-name="${esc(s.id)}" title="Durdur" aria-label="${esc(s.name)} durdur">${icon("power")}</button>` : ""}
+        <button class="icon-btn" type="button" data-svc="restart" data-name="${esc(s.id)}" title="${esc(restartLabel)}" aria-label="${esc(`${restartLabel}: ${s.name}`)}">${icon(s.paused ? "power" : "refresh")}</button>
+        ${s.stoppable && !s.paused ? `<button class="icon-btn" type="button" data-svc="stop" data-name="${esc(s.id)}" title="${esc(t("Stop"))}" aria-label="${esc(`${t("Stop")}: ${s.name}`)}">${icon("power")}</button>` : ""}
       </span>` : "";
     return `<li class="plate" data-state="${state}">
-      <span class="lamp" role="img" aria-label="${label}"></span>
+      <span class="lamp" role="img" aria-label="${esc(label)}"></span>
       <span class="plate-name">${esc(s.name)}</span>
-      <span class="plate-role">${esc(s.role)}${s.paused ? " · durduruldu" : ""}</span>
-      <span class="plate-figures"><span class="plate-version">${esc(s.version || "yok")}</span><span class="plate-port">:${esc(s.port)}</span></span>
+      <span class="plate-role">${esc(s.role)}${s.paused ? ` · ${esc(t("stopped"))}` : ""}</span>
+      <span class="plate-figures"><span class="plate-version">${esc(s.version || t("none"))}</span><span class="plate-port">:${esc(s.port)}</span></span>
       ${actions}
     </li>`;
   }).join("");
 
   const text = $("state-text");
   text.dataset.tone = down ? "warn" : "";
-  text.textContent = phase === "starting" ? "Başlatılıyor…"
-    : !running ? "Servisler durdu"
-    : down ? `${down} servis toparlanıyor`
-    : paused ? `Çalışıyor · ${paused} servis durduruldu`
-    : "Tüm servisler çalışıyor";
+  text.textContent = phase === "starting" ? t("Starting…")
+    : !running ? t("Services stopped")
+    : down ? t("{count} service(s) recovering", { count: down })
+    : paused ? t("Running · {count} service(s) stopped", { count: paused })
+    : t("All services running");
 
   const master = $("master");
   master.dataset.running = String(running);
   master.disabled = phase === "starting";
-  $("master-label").textContent = phase === "starting" ? "Başlatılıyor" : running ? "Durdur" : "Başlat";
+  $("master-label").textContent = phase === "starting" ? t("Starting") : running ? t("Stop") : t("Start");
   $("r-memory").textContent = running ? bytes(data.memory) : "–";
 }
 
 $("master").addEventListener("click", async () => {
   const running = phase === "running";
-  const pending = running ? "Servisler düzgünce durduruluyor…" : "Servisler başlatılıyor…";
+  const pending = running ? t("Stopping the services gracefully…") : t("Starting the services…");
   try {
     await run(null, running ? "stop" : "start", {}, pending);
-    say(running ? "Servisler durduruldu." : "Servisler çalışıyor.", "ok");
-  } catch { /* mesaj zaten yazıldı */ }
+    say(running ? t("Services stopped.") : t("Services are running."), "ok");
+  } catch { /* message already shown */ }
   refreshServices();
 });
 
-// ---------- Genel görünüm ----------
+// ---------- Overview ----------
 
 function renderProjects(list) {
   $("project-count").textContent = list.length ? `· ${list.length}` : "";
   const body = $("projects");
   if (!list.length) {
-    body.innerHTML = `<tr class="empty"><td colspan="5"><strong>Henüz proje yok.</strong>
-      Yeni proje ile başlayın ya da www klasörüne bir klasör koyun; her klasör kendi adresinde açılır.</td></tr>`;
+    body.innerHTML = `<tr class="empty"><td colspan="5"><strong>${esc(t("No projects yet."))}</strong>
+      ${esc(t("Start with New project or put a folder in www; every folder opens at its own address."))}</td></tr>`;
     return;
   }
   body.innerHTML = list.map((p) => `<tr>
     <td><span class="p-name">${esc(p.name)}</span>
-      <span class="p-url" data-missing="${!p.hosts}">${p.hosts ? esc(p.url.replace(/^http:\/\//, "").replace(/\/$/, "")) : "hosts kaydı eksik"}</span></td>
+      <span class="p-url" data-missing="${!p.hosts}">${p.hosts ? esc(p.url.replace(/^https?:\/\//, "").replace(/\/$/, "")) : esc(t("hosts entry missing"))}</span></td>
     <td><span class="stack-tag">${esc(p.stack)}</span></td>
     <td class="num">${esc(p.php)}</td>
     <td class="num">${bytes(p.size)}</td>
     <td><div class="p-actions">
-      <button class="icon-btn" type="button" data-site="${esc(p.name)}" title="Tarayıcıda aç" aria-label="${esc(p.name)} sitesini aç">${icon("external")}</button>
-      <button class="icon-btn" type="button" data-folder="${esc(p.name)}" title="Klasörü aç" aria-label="${esc(p.name)} klasörünü aç">${icon("folder")}</button>
-      <button class="icon-btn" type="button" data-backup="${esc(p.name)}" title="Yedekle (dosyalar + veritabanı)" aria-label="${esc(p.name)} projesini yedekle">${icon("archive")}</button>
-      <button class="icon-btn" type="button" data-settings="${esc(p.name)}" aria-expanded="false" title="Proje ayarları" aria-label="${esc(p.name)} ayarları">${icon("settings")}</button>
+      <button class="icon-btn" type="button" data-site="${esc(p.name)}" title="${esc(t("Open in browser"))}" aria-label="${esc(`${t("Open in browser")}: ${p.name}`)}">${icon("external")}</button>
+      <button class="icon-btn" type="button" data-folder="${esc(p.name)}" title="${esc(t("Open folder"))}" aria-label="${esc(`${t("Open folder")}: ${p.name}`)}">${icon("folder")}</button>
+      <button class="icon-btn" type="button" data-backup="${esc(p.name)}" title="${esc(t("Back up (files + database)"))}" aria-label="${esc(`${t("Back up (files + database)")}: ${p.name}`)}">${icon("archive")}</button>
+      <button class="icon-btn" type="button" data-settings="${esc(p.name)}" aria-expanded="false" title="${esc(t("Project settings"))}" aria-label="${esc(`${t("Project settings")}: ${p.name}`)}">${icon("settings")}</button>
     </div></td>
   </tr>`).join("");
 }
 
-/** Proje satırının altında açılan ayar satırı: PHP sürümü. */
+function phpOptions(selected) {
+  return overview.versions.php.map((v) =>
+    `<option value="${esc(v)}"${v === selected ? " selected" : ""}>${esc(versionLabel(v))}${v === overview.settings.php ? ` (${esc(t("default"))})` : ""}</option>`).join("");
+}
+
+/** The settings row that opens under a project: PHP version, database, web server config. */
 function toggleProjectSettings(button, name) {
   const row = button.closest("tr");
   const open = row.nextElementSibling?.classList.contains("settings-row");
@@ -122,18 +155,16 @@ function toggleProjectSettings(button, name) {
   document.querySelectorAll("[data-settings]").forEach((b) => b.setAttribute("aria-expanded", "false"));
   if (open) return;
   const p = overview.projects.find((x) => x.name === name);
-  const options = overview.versions.php.map((v) =>
-    `<option value="${esc(v)}"${v === p.phpFolder ? " selected" : ""}>${esc(versionLabel(v))}${v === overview.settings.php ? " (varsayılan)" : ""}</option>`).join("");
   const web = overview.web === "apache" ? "Apache" : "nginx";
   row.insertAdjacentHTML("afterend", `<tr class="settings-row"><td colspan="5"><div class="project-panel">
-    <form class="panel-line"><span class="panel-title">PHP</span><select name="php" aria-label="PHP sürümü">${options}</select>
-      <button class="btn btn-primary" type="submit">Uygula</button>
-      <span class="hint">Yalnızca ${esc(name)} bu sürümle çalışır.</span></form>
-    <div class="panel-line" data-db-line><span class="panel-title">Veritabanı</span><span class="hint">Yükleniyor…</span></div>
-    <div class="panel-line"><span class="panel-title">${web} ayarı</span>
-      <button class="btn" type="button" data-site-conf="${esc(name)}">Not Defteri'nde düzenle</button>
-      <button class="btn" type="button" data-action="apply">Uygula</button>
-      ${p.customConf ? `<button class="btn btn-quiet" type="button" data-site-reset="${esc(name)}">Otomatiğe dön</button><span class="hint">Projeye özel ayar kullanılıyor.</span>` : ""}
+    <form class="panel-line"><span class="panel-title">PHP</span><select name="php" aria-label="${esc(t("PHP version"))}">${phpOptions(p.phpFolder)}</select>
+      <button class="btn btn-primary" type="submit">${esc(t("Apply"))}</button>
+      <span class="hint">${esc(t("Only {name} runs on this version.", { name }))}</span></form>
+    <div class="panel-line" data-db-line><span class="panel-title">${esc(t("Database"))}</span><span class="hint">${esc(t("Loading…"))}</span></div>
+    <div class="panel-line"><span class="panel-title">${esc(t("{server} config", { server: web }))}</span>
+      <button class="btn" type="button" data-site-conf="${esc(name)}">${esc(t("Edit in Notepad"))}</button>
+      <button class="btn" type="button" data-action="apply">${esc(t("Apply"))}</button>
+      ${p.customConf ? `<button class="btn btn-quiet" type="button" data-site-reset="${esc(name)}">${esc(t("Back to generated"))}</button><span class="hint">${esc(t("A project-specific config is in use."))}</span>` : ""}
     </div></div></td></tr>`);
   renderProjectDb(row.nextElementSibling.querySelector("[data-db-line]"), name);
   button.setAttribute("aria-expanded", "true");
@@ -141,50 +172,51 @@ function toggleProjectSettings(button, name) {
     event.preventDefault();
     try {
       const restart = await run(event.submitter, "set_project_php", { name, php: event.target.elements.php.value });
-      if (restart) await run(null, "restart", {}, "Yeni PHP sürümüyle yeniden başlatılıyor…");
-      say(`${name} artık ${versionLabel(event.target.elements.php.value)} ile çalışıyor.`, "ok");
+      if (restart) await run(null, "restart", {}, t("Restarting with the new PHP version…"));
+      say(t("{name} now runs on {version}.", { name, version: versionLabel(event.target.elements.php.value) }), "ok");
       refreshOverview();
-    } catch { /* mesaj yazıldı */ }
+    } catch { /* message shown */ }
   });
 }
 
 async function renderProjectDb(line, name) {
-  const title = `<span class="panel-title">Veritabanı</span>`;
+  const title = `<span class="panel-title">${esc(t("Database"))}</span>`;
   try {
     const db = await invoke("project_db", { name });
     if (!db.available) {
-      line.innerHTML = `${title}<span class="hint">${esc(db.name)} · servisler kapalıyken veritabanı görülemez.</span>`;
+      line.innerHTML = `${title}<span class="hint">${esc(db.name)} · ${esc(t("the database cannot be seen while the services are off."))}</span>`;
       return;
     }
     line.innerHTML = db.exists
-      ? `${title}<span><strong>${esc(db.name)}</strong> <span class="hint">${esc(db.engine)} · ${esc(db.server)} · kullanıcı ${esc(db.user)} · parola boş</span></span>
-         <button class="btn btn-quiet" type="button" data-backup="${esc(name)}">Yedekle</button>
-         <button class="btn btn-danger" type="button" data-db-drop="${esc(name)}">Sil</button>`
-      : `${title}<span class="hint">${esc(db.name)} yok.</span>
-         <button class="btn" type="button" data-db-create="${esc(name)}">Oluştur</button>`;
+      ? `${title}<span><strong>${esc(db.name)}</strong> <span class="hint">${esc(db.engine)} · ${esc(db.server)} · ${esc(t("user {user} · empty password", { user: db.user }))}</span></span>
+         <button class="btn btn-quiet" type="button" data-backup="${esc(name)}">${esc(t("Back up"))}</button>
+         <button class="btn btn-danger" type="button" data-db-drop="${esc(name)}">${esc(t("Delete"))}</button>`
+      : `${title}<span class="hint">${esc(t("{name} does not exist.", { name: db.name }))}</span>
+         <button class="btn" type="button" data-db-create="${esc(name)}">${esc(t("Create"))}</button>`;
   } catch (e) {
     line.innerHTML = `${title}<span class="hint">${esc(String(e))}</span>`;
   }
 }
 
-/** "blog_2026-12-01_14-30-05.zip" -> { name: "blog", when: "1.12.2026 14:30" } */
+/** "blog_2026-12-01_14-30-05.zip" -> { name: "blog", when: localized date and time } */
 function parseBackup(file) {
   const m = file.match(/^(.*)_(\d{4})-(\d{2})-(\d{2})_(\d{2})-(\d{2})-\d{2}\.zip$/);
   if (!m) return { name: file, when: "" };
-  const name = m[1] === "_databases" ? "Tüm veritabanları" : m[1];
-  return { name, when: `${+m[4]}.${+m[3]}.${m[2]} ${m[5]}:${m[6]}` };
+  const name = m[1] === "_databases" ? t("All databases") : m[1];
+  const date = new Date(+m[2], +m[3] - 1, +m[4], +m[5], +m[6]);
+  return { name, when: date.toLocaleString(locale, { dateStyle: "medium", timeStyle: "short" }) };
 }
 
 function renderBackups(list) {
   const el = $("backups");
   if (!list.length) {
-    el.innerHTML = `<li class="empty-line">Henüz yedek yok. Projeler tablosundaki arşiv düğmesi o projenin dosyalarını ve veritabanını birlikte yedekler.</li>`;
+    el.innerHTML = `<li class="empty-line">${esc(t("No backups yet. The archive button in the projects table backs up that project's files and database together."))}</li>`;
     return;
   }
   el.innerHTML = list.map((file) => {
     const b = parseBackup(file);
     return `<li><span><span class="b-name">${esc(b.name)}</span><span class="b-when">${esc(b.when || file)}</span></span>
-      <button class="btn" type="button" data-restore="${esc(file)}">${icon("restore")}Geri yükle</button></li>`;
+      <button class="btn" type="button" data-restore="${esc(file)}">${icon("restore")}${esc(t("Restore"))}</button></li>`;
   }).join("");
 }
 
@@ -197,7 +229,6 @@ function versionLabel(folder) {
   return `${names[kind.toLowerCase()] || kind} ${version}${nts}`;
 }
 
-
 async function refreshOverview() {
   overview = await invoke("overview");
   renderProjects(overview.projects);
@@ -207,11 +238,14 @@ async function refreshOverview() {
   $("r-backups").textContent = bytes(overview.disk.backups);
   $("hosts-warning").hidden = !(overview.staleHosts || overview.projects.some((p) => !p.hosts));
   $("version").textContent = `v${overview.version}`;
-  $("new-db-wrap").hidden = !overview.settings.mysql;
+  if ($("new-form").hidden) {
+    $("new-php").innerHTML = phpOptions(overview.settings.php);
+    updateNewForm();
+  }
 
   const s = overview.settings;
   const form = $("settings").elements;
-  // Kullanıcı formda değişiklik yaparken arka plan yenilemesi girdiyi silmesin.
+  // A background refresh must not wipe what the user is typing.
   if (!$("settings").contains(document.activeElement)) {
     for (const radio of form.web) radio.checked = radio.value === s.web;
     for (const key of "port db_port pg_port redis_port memcached_port mail_port smtp_port https_port".split(" ")) form[key].value = s[key];
@@ -223,92 +257,144 @@ async function refreshOverview() {
   $("trust-ca").hidden = !overview.ssl || overview.caTrusted;
   $("profiles").innerHTML = overview.profiles.length
     ? overview.profiles.map((name) => `<li><span>${esc(name)}</span><span class="row">
-        <button class="btn" type="button" data-profile-apply="${esc(name)}">Uygula</button>
-        <button class="btn btn-quiet" type="button" data-profile-delete="${esc(name)}">Sil</button></span></li>`).join("")
-    : `<li class="hint">Henüz profil yok.</li>`;
+        <button class="btn" type="button" data-profile-apply="${esc(name)}">${esc(t("Apply"))}</button>
+        <button class="btn btn-quiet" type="button" data-profile-delete="${esc(name)}">${esc(t("Delete"))}</button></span></li>`).join("")
+    : `<li class="hint">${esc(t("No profiles yet."))}</li>`;
 
   const update = $("update-btn");
   update.hidden = !overview.update;
-  if (overview.update) update.textContent = `v${overview.update.version} hazır · Güncelle`;
+  if (overview.update) update.textContent = t("v{version} ready · Update", { version: overview.update.version });
 }
 
-// ---------- Etkileşimler ----------
+// ---------- Interactions ----------
 
 document.addEventListener("click", async (event) => {
-  const el = event.target.closest("button, input[data-ext]");
+  const el = event.target.closest("button, a[data-open], input[data-ext]");
   if (!el) return;
+  if (el.tagName === "A") event.preventDefault();
   const d = el.dataset;
   try {
     if (d.site) await invoke("open", { target: "site", name: d.site });
     else if (d.folder) await invoke("open", { target: "folder", name: d.folder });
     else if (d.open) await invoke("open", { target: d.open });
     else if (d.svc) {
-      const verb = { restart: "yeniden başlatılıyor", stop: "durduruluyor", start: "başlatılıyor" }[d.svc];
-      await run(el, "service_action", { name: d.name, action: d.svc }, `${d.name} ${verb}…`);
+      const pending = { restart: t("Restarting {name}…", { name: d.name }), stop: t("Stopping {name}…", { name: d.name }), start: t("Starting {name}…", { name: d.name }) }[d.svc];
+      await run(el, "service_action", { name: d.name, action: d.svc }, pending);
       refreshServices();
     }
     else if (d.settings) toggleProjectSettings(el, d.settings);
-    else if (d.backup) { await run(el, "backup_project", { name: d.backup }, `${d.backup} yedekleniyor…`); refreshOverview(); }
-    else if (d.restore) { await run(el, "restore", { zip: d.restore }, "Geri yükleniyor…"); refreshOverview(); }
-    else if (d.action === "backup-dbs") { await run(el, "backup_databases", {}, "Veritabanları yedekleniyor…"); refreshOverview(); }
-    else if (d.install) { await run(el, "install_component", { id: d.id, folder: d.install }, `${d.install} indiriliyor ve doğrulanıyor…`); refreshComponents(); }
-    else if (d.use !== undefined) { await run(el, "set_service", { service: d.id, version: d.use }); say(d.use ? `${d.use} seçildi.` : "Kapatıldı.", "ok"); refreshComponents(); }
-    else if (d.remove) { await run(el, "remove_component", { id: d.id, folder: d.remove }, `${d.remove} kaldırılıyor…`); refreshComponents(); }
-    else if (d.action === "refresh-catalog") { await run(el, "refresh_catalog", {}, "Katalog indiriliyor…"); refreshComponents(); }
+    else if (d.backup) { await run(el, "backup_project", { name: d.backup }, t("Backing up {name}…", { name: d.backup })); refreshOverview(); }
+    else if (d.restore) { await run(el, "restore", { zip: d.restore }, t("Restoring…")); refreshOverview(); }
+    else if (d.action === "backup-dbs") { await run(el, "backup_databases", {}, t("Backing up the databases…")); refreshOverview(); }
+    else if (d.install) { await run(el, "install_component", { id: d.id, folder: d.install }, t("Downloading and verifying {name}…", { name: d.install })); refreshComponents(); }
+    else if (d.use !== undefined) { await run(el, "set_service", { service: d.id, version: d.use }); say(d.use ? t("{name} selected.", { name: d.use }) : t("Switched off."), "ok"); refreshComponents(); }
+    else if (d.remove) { await run(el, "remove_component", { id: d.id, folder: d.remove }, t("Removing {name}…", { name: d.remove })); refreshComponents(); }
+    else if (d.action === "refresh-catalog") { await run(el, "refresh_catalog", {}, t("Downloading the catalog…")); refreshComponents(); }
     else if (d.action === "terminal") await invoke("open_terminal");
     else if (d.profileApply) { await run(el, "apply_profile", { name: d.profileApply }); refreshOverview(); }
-    else if (d.profileDelete) { await run(el, "delete_profile", { name: d.profileDelete }); say("Profil silindi.", "ok"); refreshOverview(); }
+    else if (d.profileDelete) { await run(el, "delete_profile", { name: d.profileDelete }); say(t("Profile deleted."), "ok"); refreshOverview(); }
     else if (d.siteConf) await run(el, "edit_site_conf", { name: d.siteConf });
     else if (d.siteReset) { await run(el, "reset_site_conf", { name: d.siteReset }); refreshOverview(); }
-    else if (d.action === "apply") await run(el, "apply_configs", {}, "Uygulanıyor…");
+    else if (d.action === "apply") await run(el, "apply_configs", {}, t("Applying…"));
     else if (d.edit) await invoke("edit_config", { target: d.edit });
     else if (d.dbCreate) { await run(el, "create_project_db", { name: d.dbCreate }); renderProjectDb(el.closest("[data-db-line]"), d.dbCreate); }
     else if (d.dbDrop) {
-      // İki adımlı onay: ilk tık uyarır, ikinci tık siler (silmeden önce yedek alınır).
-      if (el.dataset.confirm !== "1") { el.dataset.confirm = "1"; el.textContent = "Emin misiniz? Sil"; return; }
-      await run(el, "drop_project_db", { name: d.dbDrop }, "Yedekleniyor ve siliniyor…");
+      // Two-step confirmation: the first click warns, the second deletes (after a backup).
+      if (el.dataset.confirm !== "1") { el.dataset.confirm = "1"; el.textContent = t("Are you sure? Delete"); return; }
+      await run(el, "drop_project_db", { name: d.dbDrop }, t("Backing up and deleting…"));
       renderProjectDb(el.closest("[data-db-line]"), d.dbDrop);
     }
-    else if (d.ext) { await run(null, "set_php_extension", { name: d.ext, on: el.checked }, "Uygulanıyor…"); }
-    else if (d.action === "fix-hosts") { await run(el, "fix_hosts", {}, "Yönetici onayı bekleniyor…"); refreshOverview(); }
+    else if (d.ext) { await run(null, "set_php_extension", { name: d.ext, on: el.checked }, t("Applying…")); }
+    else if (d.action === "fix-hosts") { await run(el, "fix_hosts", {}, t("Waiting for administrator approval…")); refreshOverview(); }
   } catch (e) {
     if (!$("message").textContent) say(String(e), "error");
   }
 });
 
-invoke("templates").then((list) => {
-  $("new-template").innerHTML = list.map((t) => `<option value="${esc(t.id)}" data-db="${t.db}">${esc(t.name)}</option>`).join("");
-});
-$("new-template").addEventListener("change", (event) => {
-  const blank = event.target.value === "blank";
+// ---------- New project ----------
+
+let templates = [];
+
+/** Shows the fields that fit the chosen template and loads its versions. */
+async function updateNewForm() {
+  const id = $("new-template").value || "blank";
+  const tpl = templates.find((x) => x.id === id);
+  const blank = id === "blank";
   $("new-db-wrap").hidden = !blank || !overview?.settings.mysql;
   $("new-hint").textContent = blank
-    ? "Küçük harf, rakam ve tire. Klasör, veritabanı ve hosts kaydı birlikte oluşur."
-    : "İndirilip kurulur, veritabanı ve ayar dosyası hazırlanır. Birkaç dakika sürebilir.";
+    ? t("Lowercase letters, digits and hyphens. The folder, database and hosts entry are created together.")
+    : t("Downloaded and installed with its database and config. Pick the version and the PHP version it runs on.");
+  const wrap = $("new-version-wrap");
+  const select = $("new-version");
+  wrap.hidden = blank;
+  if (blank || select.dataset.for === id) return;
+  select.dataset.for = id;
+  select.disabled = true;
+  select.innerHTML = `<option value="">${esc(t("Loading versions…"))}</option>`;
+  try {
+    const list = await invoke("template_versions", { template: id });
+    if (select.dataset.for !== id) return;
+    select.innerHTML = `<option value="">${esc(t("Latest"))}</option>` +
+      list.map((v) => `<option value="${esc(v.value)}">${esc(`${tpl?.name || id} ${v.label}`)}</option>`).join("");
+  } catch (e) {
+    select.innerHTML = `<option value="">${esc(t("Latest"))}</option>`;
+    say(String(e), "error");
+    select.dataset.for = "";
+  } finally {
+    select.disabled = false;
+  }
+}
+
+invoke("templates").then((list) => {
+  templates = list;
+  $("new-template").innerHTML = list.map((x) => `<option value="${esc(x.id)}">${esc(x.name)}</option>`).join("");
 });
+$("new-template").addEventListener("change", updateNewForm);
 
 $("new-project").addEventListener("click", () => {
   $("new-form").hidden = false;
+  updateNewForm();
   $("new-name").focus();
 });
 $("new-cancel").addEventListener("click", () => { $("new-form").hidden = true; });
+
+listen("progress", (e) => {
+  const { pct, text } = e.payload;
+  const bar = $("new-bar");
+  if (pct === null || pct === undefined) bar.removeAttribute("value");
+  else bar.value = pct;
+  $("new-step").textContent = text;
+});
+
 $("new-form").addEventListener("submit", async (event) => {
   event.preventDefault();
-  const button = event.submitter;
+  const form = event.target;
   const name = $("new-name").value.trim();
+  const template = $("new-template").value || "blank";
+  const label = $("new-template").selectedOptions[0]?.textContent || template;
+  const controls = [...form.querySelectorAll("input, select, button")];
+  controls.forEach((c) => { c.disabled = true; });
+  $("new-bar").removeAttribute("value");
+  $("new-step").textContent = "";
+  $("new-progress").hidden = false;
   try {
-    const template = $("new-template").value || "blank";
-    if (template === "blank") {
-      await run(button, "create_project", { name, withDb: $("new-db").checked && !$("new-db-wrap").hidden }, `${name} oluşturuluyor…`);
-    } else {
-      const label = $("new-template").selectedOptions[0].textContent;
-      await run(button, "quick_app", { template, name }, `${label} kuruluyor: ${name} (indirme birkaç dakika sürebilir)…`);
-    }
+    await run(null, "quick_app", {
+      template, name,
+      version: template === "blank" ? "" : $("new-version").value,
+      php: $("new-php").value,
+      withDb: $("new-db").checked && !$("new-db-wrap").hidden,
+    }, t("Installing {template}: {name}…", { template: label, name }));
     $("new-name").value = "";
-    $("new-form").hidden = true;
+    form.hidden = true;
     refreshOverview();
-  } catch { /* mesaj yazıldı, form açık kalır */ }
+  } catch { /* message shown, the form stays open */ }
+  finally {
+    controls.forEach((c) => { c.disabled = false; });
+    $("new-progress").hidden = true;
+  }
 });
+
+// ---------- Settings ----------
 
 $("settings").addEventListener("submit", async (event) => {
   event.preventDefault();
@@ -317,13 +403,13 @@ $("settings").addEventListener("submit", async (event) => {
   for (const key of "port db_port pg_port redis_port memcached_port mail_port smtp_port https_port".split(" ")) settings[key] = Number(f[key].value);
   try {
     const restart = await run(event.submitter, "save_settings", { settings });
-    say("Ayarlar kaydedildi.", "ok");
+    say(t("Settings saved."), "ok");
     if (restart) {
-      await run(null, "restart", {}, "Yeni ayarlarla yeniden başlatılıyor…");
-      say("Servisler yeni ayarlarla çalışıyor.", "ok");
+      await run(null, "restart", {}, t("Restarting with the new settings…"));
+      say(t("The services run with the new settings."), "ok");
     }
     refreshOverview();
-  } catch { /* mesaj yazıldı */ }
+  } catch { /* message shown */ }
 });
 
 $("s-logon").addEventListener("change", async (event) => {
@@ -338,7 +424,7 @@ $("s-logon").addEventListener("change", async (event) => {
 $("s-path").addEventListener("change", async (event) => {
   try {
     event.target.checked = await invoke("set_path", { on: event.target.checked });
-    say(event.target.checked ? "Araçlar PATH'e eklendi; yeni açılan terminallerde kullanılabilir." : "Araçlar PATH'ten çıkarıldı.", "ok");
+    say(event.target.checked ? t("Tools added to PATH; usable in newly opened terminals.") : t("Tools removed from PATH."), "ok");
   } catch (e) {
     say(String(e), "error");
     event.target.checked = !event.target.checked;
@@ -347,11 +433,11 @@ $("s-path").addEventListener("change", async (event) => {
 
 $("s-ssl").addEventListener("change", async (event) => {
   try {
-    await run(null, "set_ssl", { on: event.target.checked }, event.target.checked ? "Sertifikalar hazırlanıyor (Windows onay isteyebilir)…" : "HTTPS kapatılıyor…");
+    await run(null, "set_ssl", { on: event.target.checked }, event.target.checked ? t("Preparing certificates (Windows may ask for confirmation)…") : t("Turning HTTPS off…"));
     refreshOverview();
   } catch { event.target.checked = !event.target.checked; }
 });
-$("trust-ca").addEventListener("click", (event) => run(event.currentTarget, "trust_ca", {}, "Windows onayı bekleniyor…").then(refreshOverview).catch(() => {}));
+$("trust-ca").addEventListener("click", (event) => run(event.currentTarget, "trust_ca", {}, t("Waiting for Windows confirmation…")).then(refreshOverview).catch(() => {}));
 
 $("profile-form").addEventListener("submit", async (event) => {
   event.preventDefault();
@@ -359,24 +445,33 @@ $("profile-form").addEventListener("submit", async (event) => {
     await run(event.submitter, "save_profile", { name: $("profile-name").value });
     $("profile-name").value = "";
     refreshOverview();
-  } catch { /* mesaj yazıldı */ }
+  } catch { /* message shown */ }
 });
 
-// ---------- Bileşenler ----------
+$("s-lang").addEventListener("change", async (event) => {
+  try {
+    await invoke("set_language", { code: event.target.value });
+    location.reload();
+  } catch (e) { say(String(e), "error"); }
+});
 
-const GROUPS = [["web", "Web sunucusu"], ["php", "PHP"], ["database", "Veritabanı"], ["cache", "Önbellek"], ["mail", "Posta"], ["runtime", "Çalışma ortamları"]];
+// ---------- Components ----------
+
+const GROUPS = [["web", "Web server"], ["php", "PHP"], ["database", "Database"], ["cache", "Cache"], ["mail", "Mail"], ["runtime", "Runtimes"]];
+// Listed so lang/en.json picks them up; GROUPS holds the English keys.
+void [t("Web server"), t("Database"), t("Cache"), t("Mail"), t("Runtimes")];
 
 async function refreshComponents() {
   const catalog = await invoke("components");
   $("components").innerHTML = GROUPS.map(([kind, title]) => {
     const comps = catalog.components.filter((c) => c.kind === kind);
     if (!comps.length) return "";
-    return `<section class="comp-group"><h3>${esc(title)}</h3>${comps.map((c) => renderComponent(c, catalog.web)).join("")}</section>`;
+    return `<section class="comp-group"><h3>${esc(t(title))}</h3>${comps.map((c) => renderComponent(c, catalog.web)).join("")}</section>`;
   }).join("");
   const php = [...document.querySelectorAll(".comp")].find((el) => el.querySelector(".comp-name")?.textContent === "PHP");
   if (php) {
     const list = await invoke("php_extensions");
-    php.insertAdjacentHTML("beforeend", `<div class="ext-title">Eklentiler (tüm PHP sürümleri; değişince servisler yeniden başlar)</div>
+    php.insertAdjacentHTML("beforeend", `<div class="ext-title">${esc(t("Extensions (every PHP version; the services restart on change)"))}</div>
       <div class="ext-grid">${list.map((x) => `<label class="check"><input type="checkbox" data-ext="${esc(x.name)}"${x.on ? " checked" : ""}> ${esc(x.name)}</label>`).join("")}</div>`);
   }
 }
@@ -385,19 +480,19 @@ function renderComponent(c, web) {
   const selected = c.selected;
   const isWeb = c.kind === "web";
   const on = isWeb ? web === c.id && !!selected : !!selected;
-  const state = isWeb ? (web === c.id ? "Kullanımda" : "Bekliyor")
-    : on ? `${c.optional ? "Açık" : "Seçili"} · ${esc(versionLabel(selected))}` : c.optional ? "Kapalı" : "Kurulu değil";
+  const state = isWeb ? (web === c.id ? t("In use") : t("Standby"))
+    : on ? `${c.optional ? t("On") : t("Selected")} · ${esc(versionLabel(selected))}` : c.optional ? t("Off") : t("Not installed");
   const toggle = isWeb && web !== c.id && c.versions.some((v) => v.installed)
-    ? `<button class="btn" type="button" data-id="web" data-use="${esc(c.id)}">Web sunucusu yap</button>`
-    : c.optional && on ? `<button class="btn btn-quiet" type="button" data-id="${esc(c.id)}" data-use="">Kapat</button>` : "";
+    ? `<button class="btn" type="button" data-id="web" data-use="${esc(c.id)}">${esc(t("Make it the web server"))}</button>`
+    : c.optional && on ? `<button class="btn btn-quiet" type="button" data-id="${esc(c.id)}" data-use="">${esc(t("Switch off"))}</button>` : "";
   const rows = c.versions.map((v) => {
     const inUse = v.folder === selected;
-    const tags = (v.default ? `<span class="badge">varsayılan</span>` : "") + (inUse ? `<span class="badge in-use">seçili</span>` : "");
+    const tags = (v.default ? `<span class="badge">${esc(t("default"))}</span>` : "") + (inUse ? `<span class="badge in-use">${esc(t("selected"))}</span>` : "");
     const actions = !v.installed
-      ? `<button class="btn" type="button" data-id="${esc(c.id)}" data-install="${esc(v.folder)}">İndir</button>`
-      : inUse ? "" : `<button class="btn" type="button" data-id="${esc(c.id)}" data-use="${esc(v.folder)}">Kullan</button>
-        ${v.local ? "" : `<button class="btn btn-quiet" type="button" data-id="${esc(c.id)}" data-remove="${esc(v.folder)}">Kaldır</button>`}`;
-    return `<li><span class="comp-ver">${esc(v.version)}${tags}<small>${v.installed ? "kurulu" : ""}</small></span><span class="comp-actions">${actions}</span></li>`;
+      ? `<button class="btn" type="button" data-id="${esc(c.id)}" data-install="${esc(v.folder)}">${esc(t("Download"))}</button>`
+      : inUse ? "" : `<button class="btn" type="button" data-id="${esc(c.id)}" data-use="${esc(v.folder)}">${esc(t("Use"))}</button>
+        ${v.local ? "" : `<button class="btn btn-quiet" type="button" data-id="${esc(c.id)}" data-remove="${esc(v.folder)}">${esc(t("Remove"))}</button>`}`;
+    return `<li><span class="comp-ver">${esc(v.version)}${tags}<small>${v.installed ? esc(t("installed")) : ""}</small></span><span class="comp-actions">${actions}</span></li>`;
   }).join("");
   return `<div class="comp"><div class="comp-head"><span><span class="comp-name">${esc(c.name)}</span>
     <span class="comp-state" data-on="${on}">${state}</span></span>${toggle}</div><ul class="comp-rows">${rows}</ul></div>`;
@@ -406,17 +501,17 @@ function renderComponent(c, web) {
 $("tab-components").addEventListener("click", () => refreshComponents().catch((e) => say(String(e), "error")));
 
 $("update-btn").addEventListener("click", (event) => {
-  run(event.currentTarget, "install_update", {}, "Güncelleme indiriliyor ve doğrulanıyor…").catch(() => {});
+  run(event.currentTarget, "install_update", {}, t("Downloading and verifying the update…")).catch(() => {});
 });
 
-// Sekmeler: tıklama ve ok tuşları.
+// Tabs: click and arrow keys.
 const tabs = [...document.querySelectorAll('[role="tab"]')];
 function selectTab(tab) {
-  for (const t of tabs) {
-    const on = t === tab;
-    t.setAttribute("aria-selected", String(on));
-    t.tabIndex = on ? 0 : -1;
-    $(t.getAttribute("aria-controls")).hidden = !on;
+  for (const x of tabs) {
+    const on = x === tab;
+    x.setAttribute("aria-selected", String(on));
+    x.tabIndex = on ? 0 : -1;
+    $(x.getAttribute("aria-controls")).hidden = !on;
   }
   tab.focus();
 }
@@ -428,23 +523,23 @@ tabs.forEach((tab, i) => {
   });
 });
 
-// ---------- Canlı güncelleme ----------
+// ---------- Live updates ----------
 
-listen("notice", (e) => say(e.payload, /çöktü|durduruldu|hata|başarısız/i.test(e.payload) ? "error" : "ok"));
+listen("notice", (e) => say(e.payload.text, e.payload.error ? "error" : "ok"));
 listen("changed", () => {
   refreshServices();
   refreshOverview();
   if (!$("view-components").hidden) refreshComponents();
 });
-// Tepsi menüsünden: "Seçenekler…" ayarları, "Hızlı uygulama → X" formu o şablonla açar.
+// From the tray: "Options…" opens settings, "Quick app → X" opens the form with that template.
 listen("navigate", (e) => {
   const { tab, quick } = e.payload;
   if (tab) selectTab($(`tab-${tab}`));
   if (quick) {
     selectTab($("tab-overview"));
     $("new-template").value = quick;
-    $("new-template").dispatchEvent(new Event("change"));
     $("new-form").hidden = false;
+    updateNewForm();
     $("new-name").focus();
   }
 });
@@ -452,7 +547,7 @@ listen("navigate", (e) => {
 let timer = null;
 function poll() {
   clearInterval(timer);
-  if (document.hidden) return; // pencere tepsideyken boşuna çalışmasın
+  if (document.hidden) return; // no work while the window sits in the tray
   refreshServices().catch(() => {});
   timer = setInterval(() => refreshServices().catch(() => {}), 2000);
 }
@@ -461,7 +556,43 @@ document.addEventListener("visibilitychange", () => {
   if (!document.hidden) refreshOverview().catch((e) => say(String(e), "error"));
 });
 
+/** Loads the language, fills the pickers and asks for a language on first run. */
+async function startLanguage() {
+  const [langs, table] = await Promise.all([invoke("languages"), invoke("translations")]);
+  dict = table;
+  locale = langs.current || "en";
+  document.documentElement.lang = locale;
+  number = new Intl.NumberFormat(locale, { maximumFractionDigits: 1 });
+  translatePage();
+  const options = (current) => langs.list.map((l) =>
+    `<option value="${esc(l.code)}"${l.code === current ? " selected" : ""}>${esc(l.name)}</option>`).join("");
+  $("s-lang").innerHTML = options(locale);
+  if (!langs.current) {
+    // First run: suggest the system language when Locarust has it.
+    const guess = (navigator.language || "en").toLowerCase();
+    const match = langs.list.find((l) => l.code === guess) || langs.list.find((l) => l.code === guess.split("-")[0]);
+    $("lang-first").innerHTML = options(match ? match.code : "en");
+    const dialog = $("lang-dialog");
+    // Saved only on a real "Continue": the window starts hidden and WebView2 may close the
+    // dialog by itself then, so it is simply opened again once the window is visible.
+    const ask = () => { if (!document.hidden && !dialog.open) dialog.showModal(); };
+    dialog.addEventListener("cancel", (e) => e.preventDefault());
+    dialog.querySelector("form").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      await invoke("set_language", { code: $("lang-first").value }).catch(() => {});
+      location.reload();
+    });
+    document.addEventListener("visibilitychange", ask);
+    window.addEventListener("focus", ask);
+    ask();
+  }
+}
+
 $("projects").innerHTML = Array.from({ length: 3 }, () =>
   `<tr class="skeleton">${"<td><span></span></td>".repeat(5)}</tr>`).join("");
-poll();
-refreshOverview().catch((e) => say(String(e), "error"));
+startLanguage()
+  .catch((e) => say(String(e), "error"))
+  .finally(() => {
+    poll();
+    refreshOverview().catch((e) => say(String(e), "error"));
+  });

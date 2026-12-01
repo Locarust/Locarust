@@ -29,12 +29,12 @@ Type: one family, `Segoe UI Variable Text` / `Segoe UI`. 14px base. Headings 13p
 
 ## Components
 
-- **Band**: slate field with rust bottom rule, logo 34×32, name and live state line, optional update button (outlined), master switch (rust "Başlat" when stopped, outlined "Durdur" when running).
-- **Components tab**: groups (web, PHP, databases, caches, mail, runtimes); each component a bordered block with head (name, state) and version rows (varsayılan/seçili badges; İndir / Kullan / Kaldır).
+- **Band**: slate field with rust bottom rule, logo 34×32, name and live state line, optional update button (outlined), master switch (rust "Start" when stopped, outlined "Stop" when running).
+- **Components tab**: groups (web, PHP, databases, caches, mail, runtimes); each component a bordered block with head (name, state) and version rows (default/selected badges; Download / Use / Remove).
 - **Service plate**: full border, inset top highlight, leading 10px square lamp (hollow = off, rust = on, blinking amber = starting, amber = recovering), name + role on the left, version + port stamped right-aligned. Never a one-sided colour bar.
 - **Facts grid**: 2×2 hairline grid for disk and memory; label above value. Not hero metrics.
 - **Projects table**: name + address (amber when the hosts entry is missing), stack as an outlined pill, PHP, size, four icon buttons (open site, folder, back up, settings). Settings open an inline row under the project (per-project PHP). The PHP column hides below 720px.
-- **New project form**: template select (Boş PHP, WordPress, Laravel, Symfony, Drupal, CodeIgniter, CakePHP) + name + `.slw`.
+- **New project form**: template select (Blank PHP, WordPress, Laravel, Symfony, Drupal, CodeIgniter, CakePHP) + version + PHP version + name + `.slw`; a native progress bar with the current step while installing.
 - **Buttons**: default (plate), primary (rust), quiet (transparent), icon (28px). States: hover, focus ring, disabled, `aria-busy`.
 - **Inline forms instead of modals** (new project opens above the table).
 - **Status bar**: one live message (`role=status`), error tone red, version on the right.
