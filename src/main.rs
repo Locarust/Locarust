@@ -7,487 +7,484 @@ mod update;
 mod win;
 
 use crate::core::*;
-use eframe::egui;
+use serde::Deserialize;
+use serde_json::{json, Value};
 use std::path::PathBuf;
-use std::sync::mpsc::{channel, Receiver};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Mutex;
 use std::time::Duration;
+use tauri::menu::{Menu, MenuItem};
+use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
+use tauri::{AppHandle, Emitter, Manager, WindowEvent};
 
-fn main() -> eframe::Result {
+type Res<T> = Result<T, String>;
+
+struct Inner {
+    settings: Settings,
+    stack: Option<Stack>,
+    starting: bool,
+    update: Option<update::Release>,
+}
+
+struct AppState {
+    home: PathBuf,
+    inner: Mutex<Inner>,
+    /// Yedek, geri yükleme, proje oluşturma gibi uzun işlerden yalnızca biri aynı anda.
+    busy: AtomicBool,
+}
+
+impl AppState {
+    fn lock(&self) -> std::sync::MutexGuard<'_, Inner> {
+        // Bir iş parçacığı panik yaptıysa bile durum okunabilir kalsın.
+        self.inner.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    fn db(&self) -> Option<mysql::Db> {
+        self.lock().stack.as_ref().and_then(|s| s.db.clone())
+    }
+}
+
+/// Uzun işi arayüzü dondurmadan ayrı iş parçacığında çalıştırır.
+async fn blocking<T: Send + 'static>(
+    app: &AppHandle,
+    job: impl FnOnce(&AppState) -> Res<T> + Send + 'static,
+) -> Res<T> {
+    let app = app.clone();
+    tauri::async_runtime::spawn_blocking(move || job(&app.state::<AppState>()))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+/// `blocking` gibi, ama aynı anda tek uzun iş: ikinci tıklama reddedilir.
+async fn exclusive<T: Send + 'static>(
+    app: &AppHandle,
+    job: impl FnOnce(&AppState) -> Res<T> + Send + 'static,
+) -> Res<T> {
+    let state = app.state::<AppState>();
+    if state.busy.swap(true, Ordering::SeqCst) {
+        return Err("Başka bir işlem sürüyor; bitmesini bekleyin.".into());
+    }
+    let result = blocking(app, job).await;
+    state.busy.store(false, Ordering::SeqCst);
+    result
+}
+
+fn notice(app: &AppHandle, text: impl Into<String>) {
+    let _ = app.emit("notice", text.into());
+}
+
+// ---------- servisler ----------
+
+#[tauri::command]
+fn services(state: tauri::State<'_, AppState>) -> Value {
+    let mut inner = state.lock();
+    let s = inner.settings.clone();
+    let phase = if inner.starting {
+        "starting"
+    } else if inner.stack.is_some() {
+        "running"
+    } else {
+        "stopped"
+    };
+    let health = inner.stack.as_mut().map(Stack::health).unwrap_or_default();
+    drop(inner);
+    let ok = |name: &str| health.iter().any(|(n, alive)| *n == name && *alive);
+    let mut items = vec![
+        json!({ "name": "nginx", "role": "Web sunucusu", "version": short_version(&s.nginx), "port": s.port.to_string(), "ok": ok("nginx") }),
+        json!({ "name": "PHP", "role": "FastCGI × 4", "version": short_version(&s.php), "port": "9100–9103", "ok": ok("PHP") }),
+    ];
+    if !s.mysql.is_empty() {
+        items.push(json!({ "name": "MySQL", "role": "Veritabanı", "version": short_version(&s.mysql), "port": s.db_port.to_string(), "ok": ok("MySQL") }));
+    }
+    let memory: u64 = win::processes_under(&state.home.join("bin")).iter().map(|(pid, _)| win::working_set(*pid)).sum();
+    json!({ "phase": phase, "items": items, "memory": memory })
+}
+
+/// "php-8.5.10-nts-Win32-vs17-x64" -> "8.5.10"
+fn short_version(folder: &str) -> String {
+    folder
+        .split('-')
+        .find(|p| p.starts_with(|c: char| c.is_ascii_digit()))
+        .unwrap_or(folder)
+        .to_string()
+}
+
+#[tauri::command]
+async fn start(app: AppHandle) -> Res<()> {
+    let settings = {
+        let state = app.state::<AppState>();
+        let mut inner = state.lock();
+        if inner.starting || inner.stack.is_some() {
+            return Ok(());
+        }
+        inner.starting = true;
+        inner.settings.clone()
+    };
+    let _ = app.emit("changed", ());
+    let result = blocking(&app, move |state| Stack::start(&state.home, &settings)).await;
+    let state = app.state::<AppState>();
+    let mut inner = state.lock();
+    inner.starting = false;
+    let started = result.map(|stack| inner.stack = Some(stack));
+    drop(inner);
+    let _ = app.emit("changed", ());
+    started
+}
+
+/// Servisleri düzgünce durdurur (MySQL'in kapanması birkaç saniye sürebilir).
+#[tauri::command]
+async fn stop(app: AppHandle) -> Res<()> {
+    let stack = app.state::<AppState>().lock().stack.take();
+    blocking(&app, move |_| {
+        drop(stack);
+        Ok(())
+    })
+    .await?;
+    let _ = app.emit("changed", ());
+    Ok(())
+}
+
+#[tauri::command]
+async fn restart(app: AppHandle) -> Res<()> {
+    stop(app.clone()).await?;
+    start(app).await
+}
+
+// ---------- genel görünüm ----------
+
+#[tauri::command]
+async fn overview(app: AppHandle) -> Res<Value> {
+    blocking(&app, |state| {
+        let home = &state.home;
+        let (s, update) = {
+            let inner = state.lock();
+            (inner.settings.clone(), inner.update.clone())
+        };
+        let names = projects(home);
+        let tagged = tagged_hosts();
+        let list: Vec<Value> = names
+            .iter()
+            .map(|name| {
+                let dir = home.join("www").join(name);
+                json!({
+                    "name": name,
+                    "url": s.url(name),
+                    "stack": detect_stack(&dir),
+                    "php": short_version(&s.php),
+                    "size": dir_size(&dir),
+                    "hosts": host_registered(name),
+                })
+            })
+            .collect();
+        let www: u64 = list.iter().filter_map(|p| p["size"].as_u64()).sum();
+        Ok(json!({
+            "version": update::CURRENT,
+            "projects": list,
+            "disk": {
+                "projects": www,
+                "databases": dir_size(&home.join("data")),
+                "backups": dir_size(&backup::backups_dir(home)),
+            },
+            "backups": backup::list(home),
+            "staleHosts": tagged.iter().any(|t| !names.contains(t)),
+            "settings": {
+                "nginx": s.nginx, "php": s.php, "mysql": s.mysql,
+                "port": s.port, "dbPort": s.db_port, "autostart": s.autostart,
+            },
+            "versions": {
+                "nginx": versions(home, "nginx"),
+                "php": versions(home, "php"),
+                "mysql": versions(home, "mysql"),
+            },
+            "runAtLogon": run_at_logon(),
+            "update": update.map(|r| json!({ "version": r.version, "page": r.page })),
+        }))
+    })
+    .await
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct SettingsIn {
+    nginx: String,
+    php: String,
+    mysql: String,
+    port: u16,
+    db_port: u16,
+    autostart: bool,
+}
+
+/// Kaydeder; sürüm veya port değiştiyse ve servisler çalışıyorsa true döner (yeniden başlatılmalı).
+#[tauri::command]
+fn save_settings(state: tauri::State<'_, AppState>, settings: SettingsIn) -> Res<bool> {
+    if settings.port == 0 || settings.db_port == 0 {
+        return Err("Port 1 ile 65535 arasında olmalı.".into());
+    }
+    let new = Settings {
+        nginx: settings.nginx,
+        php: settings.php,
+        mysql: settings.mysql,
+        port: settings.port,
+        db_port: settings.db_port,
+        autostart: settings.autostart,
+    };
+    new.save(&state.home)?;
+    let mut inner = state.lock();
+    let old = std::mem::replace(&mut inner.settings, new.clone());
+    let needs_restart = inner.stack.is_some() && Settings { autostart: old.autostart, ..new } != old;
+    Ok(needs_restart)
+}
+
+#[tauri::command]
+fn set_logon(on: bool) -> Res<bool> {
+    set_run_at_logon(on)?;
+    Ok(run_at_logon())
+}
+
+// ---------- projeler, yedekler, hosts ----------
+
+#[tauri::command]
+async fn create_project(app: AppHandle, name: String, with_db: bool) -> Res<String> {
+    exclusive(&app, move |state| {
+        let (settings, db) = (state.lock().settings.clone(), state.db());
+        let with_db = with_db && !settings.mysql.is_empty();
+        if with_db && db.is_none() {
+            return Err("Veritabanlı proje için önce servisleri başlatın.".into());
+        }
+        create_php_project(&state.home, &name, &settings, with_db)?;
+        if let Some(stack) = &state.lock().stack {
+            stack.reload()?;
+        }
+        if let (true, Some(db)) = (with_db, db) {
+            db.create(&mysql::db_name(&name))?;
+        }
+        sync_hosts(&state.home)?;
+        Ok(format!("{name}.{TLD} oluşturuldu."))
+    })
+    .await
+}
+
+#[tauri::command]
+async fn backup_project(app: AppHandle, name: String) -> Res<String> {
+    exclusive(&app, move |state| {
+        let db = state.db();
+        let out = backup::backup_project(&state.home, &name, db.as_ref())?;
+        let file = out.file_name().unwrap_or_default().to_string_lossy().into_owned();
+        Ok(match db {
+            Some(_) => format!("Yedek alındı: {file}"),
+            None => format!("Yedek alındı: {file} (servisler kapalı olduğu için veritabanı dahil edilmedi)"),
+        })
+    })
+    .await
+}
+
+#[tauri::command]
+async fn backup_databases(app: AppHandle) -> Res<String> {
+    exclusive(&app, |state| {
+        let db = state.db().ok_or("Veritabanı yedeği için önce servisleri başlatın.")?;
+        let out = backup::backup_databases(&state.home, &db)?;
+        Ok(format!("Yedek alındı: {}", out.file_name().unwrap_or_default().to_string_lossy()))
+    })
+    .await
+}
+
+#[tauri::command]
+async fn restore(app: AppHandle, zip: String) -> Res<String> {
+    exclusive(&app, move |state| {
+        let msg = backup::restore(&state.home, &zip, state.db().as_ref())?;
+        // Geri yüklenen proje hemen siteye dönüşsün.
+        if let Some(stack) = &state.lock().stack {
+            stack.reload()?;
+        }
+        Ok(msg)
+    })
+    .await
+}
+
+#[tauri::command]
+async fn fix_hosts(app: AppHandle) -> Res<String> {
+    exclusive(&app, |state| {
+        Ok(match sync_hosts(&state.home)? {
+            true => "hosts dosyası eşitlendi.".into(),
+            false => "hosts dosyası zaten güncel.".into(),
+        })
+    })
+    .await
+}
+
+/// Yalnızca bilinen klasörler ve proje adresleri açılır; arayüzden gelen serbest yol açılmaz.
+#[tauri::command]
+fn open(state: tauri::State<'_, AppState>, target: String, name: Option<String>) -> Res<()> {
+    let home = &state.home;
+    let folder = |p: PathBuf| {
+        let _ = std::fs::create_dir_all(&p);
+        p.into_os_string()
+    };
+    let arg = match (target.as_str(), name) {
+        ("www" | "logs" | "etc", _) => folder(home.join(&target)),
+        ("backups", _) => folder(backup::backups_dir(home)),
+        ("folder", Some(n)) if valid_name(&n) => home.join("www").join(n).into_os_string(),
+        ("site", Some(n)) if valid_name(&n) => state.lock().settings.url(&n).into(),
+        ("release", _) => {
+            let page = state.lock().update.as_ref().map(|r| r.page.clone());
+            page.ok_or("Güncelleme bilgisi yok.")?.into()
+        }
+        _ => return Err("Bilinmeyen hedef.".into()),
+    };
+    std::process::Command::new("explorer").arg(arg).spawn().map(|_| ()).map_err(|e| e.to_string())
+}
+
+// ---------- güncelleme ----------
+
+#[tauri::command]
+async fn check_update(app: AppHandle) -> Res<Option<String>> {
+    let found = blocking(&app, |_| update::check()).await?;
+    let version = found.as_ref().map(|r| r.version.clone());
+    app.state::<AppState>().lock().update = found;
+    Ok(version)
+}
+
+/// İndirir ve doğrular, servisleri düzgünce durdurur, kurulumu başlatır ve programı kapatır.
+#[tauri::command]
+async fn install_update(app: AppHandle) -> Res<()> {
+    let release = app.state::<AppState>().lock().update.clone().ok_or("Yüklenecek güncelleme yok.")?;
+    let setup = exclusive(&app, move |_| update::download(&release)).await?;
+    stop(app.clone()).await?;
+    update::install(&setup)?;
+    app.exit(0);
+    Ok(())
+}
+
+// ---------- pencere ve tepsi ----------
+
+fn show_window(app: &AppHandle) {
+    if let Some(window) = app.get_webview_window("main") {
+        let _ = window.unminimize();
+        let _ = window.show();
+        let _ = window.set_focus();
+    }
+}
+
+/// Servisleri düzgünce kapatıp programdan çıkar.
+fn quit(app: &AppHandle) {
+    let app = app.clone();
+    std::thread::spawn(move || {
+        let stack = app.state::<AppState>().lock().stack.take();
+        drop(stack);
+        app.exit(0);
+    });
+}
+
+fn toggle_services(app: &AppHandle) {
+    let app = app.clone();
+    let running = app.state::<AppState>().lock().stack.is_some();
+    tauri::async_runtime::spawn(async move {
+        let result = if running { stop(app.clone()).await } else { start(app.clone()).await };
+        if let Err(e) = result {
+            notice(&app, e);
+        }
+    });
+}
+
+fn build_tray(app: &tauri::App) -> tauri::Result<()> {
+    let show = MenuItem::with_id(app, "show", "Locarust'ı aç", true, None::<&str>)?;
+    let toggle = MenuItem::with_id(app, "toggle", "Servisleri başlat / durdur", true, None::<&str>)?;
+    let exit = MenuItem::with_id(app, "quit", "Çıkış", true, None::<&str>)?;
+    let menu = Menu::with_items(app, &[&show, &toggle, &exit])?;
+    let mut tray = TrayIconBuilder::with_id("main")
+        .tooltip("Locarust")
+        .menu(&menu)
+        .show_menu_on_left_click(false)
+        .on_menu_event(|app, event| match event.id.as_ref() {
+            "show" => show_window(app),
+            "toggle" => toggle_services(app),
+            "quit" => quit(app),
+            _ => {}
+        })
+        .on_tray_icon_event(|tray, event| {
+            if let TrayIconEvent::Click { button: MouseButton::Left, button_state: MouseButtonState::Up, .. } = event {
+                show_window(tray.app_handle());
+            }
+        });
+    if let Some(icon) = app.default_window_icon() {
+        tray = tray.icon(icon.clone());
+    }
+    tray.build(app)?;
+    Ok(())
+}
+
+/// Saniyede bir: çöken servisi yeniden başlatır, sürekli çökeni durdurup kullanıcıya söyler.
+fn watch(app: AppHandle) {
+    loop {
+        std::thread::sleep(Duration::from_secs(1));
+        let state = app.state::<AppState>();
+        let mut inner = state.lock();
+        let Some(stack) = inner.stack.as_mut() else { continue };
+        match stack.watch() {
+            Ok(revived) if !revived.is_empty() => {
+                notice(&app, format!("{} çöktü ve otomatik olarak yeniden başlatıldı.", revived.join(", ")));
+                let _ = app.emit("changed", ());
+            }
+            Ok(_) => {}
+            Err(e) => {
+                inner.stack = None;
+                notice(&app, e);
+                let _ = app.emit("changed", ());
+            }
+        }
+    }
+}
+
+fn main() {
     // Yükseltilmiş yardımcı mod: yalnızca hosts kayıtlarını düzenler ve çıkar.
     let args: Vec<String> = std::env::args().skip(1).collect();
     if args.first().is_some_and(|a| a == "--hosts") {
         std::process::exit(if hosts_helper(&args[1..]).is_ok() { 0 } else { 1 });
     }
-    if !win::single_instance(&home()) {
-        win::message_box("Locarust zaten açık.");
-        return Ok(());
-    }
-    let options = eframe::NativeOptions {
-        viewport: egui::ViewportBuilder::default().with_inner_size([720.0, 620.0]),
-        ..Default::default()
-    };
-    eframe::run_native("Locarust", options, Box::new(|cc| Ok(Box::new(App::new(&cc.egui_ctx)))))
-}
+    let in_tray = args.iter().any(|a| a == "--tray");
+    let home = home();
+    let settings = Settings::load(&home);
+    let autostart = settings.autostart;
 
-type Task = Receiver<Result<String, String>>;
-
-struct App {
-    home: PathBuf,
-    settings: Settings,
-    nginx_versions: Vec<String>,
-    php_versions: Vec<String>,
-    mysql_versions: Vec<String>,
-    stack: Option<Stack>,
-    /// Servisler arka planda başlatılıyor (ilk MySQL kurulumu saniyeler sürer).
-    starting: Option<Receiver<Result<Stack, String>>>,
-    /// hosts, yedek, geri yükleme gibi uzun iş; aynı anda bir tane.
-    task: Option<Task>,
-    projects: Vec<(String, bool)>,
-    backups: Vec<String>,
-    new_name: String,
-    new_with_db: bool,
-    message: String,
-    run_at_logon: bool,
-    /// hosts'ta klasörü artık olmayan projelere ait kayıt var.
-    stale_hosts: bool,
-    /// Yayımlanmış yeni sürüm (varsa) ve arka plan denetimi.
-    update: Option<update::Release>,
-    update_check: Option<Receiver<Result<Option<update::Release>, String>>>,
-    /// Güncelleme indiriliyor; bitince kurulum başlatılıp program kapanır.
-    update_download: Option<Receiver<Result<PathBuf, String>>>,
-}
-
-impl App {
-    fn new(ctx: &egui::Context) -> Self {
-        let home = home();
-        let mut app = App {
-            settings: Settings::load(&home),
-            nginx_versions: Vec::new(),
-            php_versions: Vec::new(),
-            mysql_versions: Vec::new(),
-            stack: None,
-            starting: None,
-            task: None,
-            projects: Vec::new(),
-            backups: Vec::new(),
-            new_name: String::new(),
-            new_with_db: true,
-            message: String::new(),
-            run_at_logon: run_at_logon(),
-            stale_hosts: false,
-            update: None,
-            update_check: None,
-            update_download: None,
+    tauri::Builder::default()
+        // İkinci kez açılırsa yeni kopya yerine mevcut pencere öne gelir.
+        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| show_window(app)))
+        .manage(AppState {
             home,
-        };
-        app.refresh();
-        app.check_update(ctx);
-        if app.settings.autostart {
-            app.start(ctx);
-        }
-        app
-    }
-
-    fn refresh(&mut self) {
-        self.nginx_versions = versions(&self.home, "nginx");
-        self.php_versions = versions(&self.home, "php");
-        self.mysql_versions = versions(&self.home, "mysql");
-        self.backups = backup::list(&self.home);
-        self.projects = projects(&self.home)
-            .into_iter()
-            .map(|p| {
-                let registered = host_registered(&p);
-                (p, registered)
-            })
-            .collect();
-        let names: Vec<&String> = self.projects.iter().map(|(p, _)| p).collect();
-        self.stale_hosts = tagged_hosts().iter().any(|t| !names.contains(&t));
-    }
-
-    fn start(&mut self, ctx: &egui::Context) {
-        self.stack = None; // önce eskisi düzgünce kapanır (portlar boşalsın)
-        let (tx, rx) = channel();
-        self.starting = Some(rx);
-        self.message = "Servisler başlatılıyor…".into();
-        let (home, settings, ctx) = (self.home.clone(), self.settings.clone(), ctx.clone());
-        std::thread::spawn(move || {
-            let _ = tx.send(Stack::start(&home, &settings));
-            ctx.request_repaint();
-        });
-    }
-
-    fn busy(&self) -> bool {
-        self.task.is_some() || self.starting.is_some()
-    }
-
-    fn run_task(&mut self, ctx: &egui::Context, job: impl FnOnce() -> Result<String, String> + Send + 'static) {
-        let (tx, rx) = channel();
-        self.task = Some(rx);
-        let ctx = ctx.clone();
-        std::thread::spawn(move || {
-            let _ = tx.send(job());
-            ctx.request_repaint();
-        });
-    }
-
-    fn db(&self) -> Option<mysql::Db> {
-        self.stack.as_ref().and_then(|s| s.db.clone())
-    }
-
-    fn create(&mut self, ctx: &egui::Context) {
-        let name = self.new_name.trim().to_string();
-        let with_db = self.new_with_db && !self.settings.mysql.is_empty();
-        let (db, home) = (self.db(), self.home.clone());
-        if with_db && db.is_none() {
-            self.message = "Veritabanlı proje için önce servisleri başlatın.".into();
-            return;
-        }
-        if let Err(e) = create_php_project(&self.home, &name, &self.settings, with_db) {
-            self.message = e;
-            return;
-        }
-        self.new_name.clear();
-        if let Some(Err(e)) = self.stack.as_ref().map(Stack::reload) {
-            self.message = e;
-        }
-        self.refresh();
-        self.message = format!("{name} oluşturuluyor…");
-        self.run_task(ctx, move || {
-            if let (true, Some(db)) = (with_db, db) {
-                db.create(&mysql::db_name(&name))?;
+            inner: Mutex::new(Inner { settings, stack: None, starting: false, update: None }),
+            busy: AtomicBool::new(false),
+        })
+        .invoke_handler(tauri::generate_handler![
+            services, start, stop, restart, overview, save_settings, set_logon, create_project,
+            backup_project, backup_databases, restore, fix_hosts, open, check_update, install_update
+        ])
+        .on_window_event(|window, event| {
+            // Kapat düğmesi programı kapatmaz, tepsiye indirir; çıkış tepsi menüsündendir.
+            if let WindowEvent::CloseRequested { api, .. } = event {
+                api.prevent_close();
+                let _ = window.hide();
             }
-            sync_hosts(&home)?;
-            Ok(format!("{name} oluşturuldu."))
-        });
-    }
-
-    fn version_picker(ui: &mut egui::Ui, label: &str, all: &[String], selected: &mut String, optional: bool) {
-        ui.label(label);
-        let shown = if selected.is_empty() { "Kapalı" } else { selected.as_str() };
-        egui::ComboBox::from_id_salt(label)
-            .width(320.0)
-            .selected_text(shown)
-            .show_ui(ui, |ui| {
-                if optional {
-                    ui.selectable_value(selected, String::new(), "Kapalı");
-                }
-                for v in all {
-                    ui.selectable_value(selected, v.clone(), v);
-                }
-            });
-        ui.end_row();
-    }
-
-    fn open_folder(&mut self, dir: PathBuf) {
-        let _ = std::fs::create_dir_all(&dir);
-        if let Err(e) = std::process::Command::new("explorer").arg(dir).spawn() {
-            self.message = e.to_string();
-        }
-    }
-
-    fn check_update(&mut self, ctx: &egui::Context) {
-        let (tx, rx) = channel();
-        self.update_check = Some(rx);
-        let ctx = ctx.clone();
-        std::thread::spawn(move || {
-            let _ = tx.send(update::check());
-            ctx.request_repaint();
-        });
-    }
-
-    /// Güncelleme indirildiyse servisleri düzgünce durdurur, kurulumu başlatır ve kapanır.
-    fn poll_update(&mut self, ctx: &egui::Context) {
-        if let Some(Ok(result)) = self.update_check.as_ref().map(Receiver::try_recv) {
-            self.update_check = None;
-            match result {
-                Ok(found) => {
-                    if found.is_none() && self.message.starts_with("Güncellemeler denetleniyor") {
-                        self.message = format!("Locarust güncel (v{}).", update::CURRENT);
-                    }
-                    self.update = found;
-                }
-                Err(e) => self.message = e,
+        })
+        .setup(move |app| {
+            build_tray(app)?;
+            let handle = app.handle().clone();
+            std::thread::spawn(move || watch(handle));
+            if !in_tray {
+                show_window(app.handle());
             }
-        }
-        if let Some(Ok(result)) = self.update_download.as_ref().map(Receiver::try_recv) {
-            self.update_download = None;
-            match result.and_then(|setup| {
-                self.stack = None; // veritabanı düzgün kapansın
-                update::install(&setup)
-            }) {
-                Ok(()) => ctx.send_viewport_cmd(egui::ViewportCommand::Close),
-                Err(e) => self.message = e,
-            }
-        }
-    }
-
-    fn update_banner(&mut self, ui: &mut egui::Ui) {
-        let Some(release) = self.update.clone() else { return };
-        egui::Frame::group(ui.style()).fill(egui::Color32::from_rgb(225, 240, 255)).show(ui, |ui| {
-            ui.horizontal_wrapped(|ui| {
-                ui.colored_label(
-                    egui::Color32::from_rgb(20, 60, 140),
-                    format!("Yeni sürüm hazır: v{} (kurulu: v{})", release.version, update::CURRENT),
-                );
-                if self.update_download.is_some() {
-                    ui.spinner();
-                    ui.label("İndiriliyor ve doğrulanıyor…");
-                } else if ui.button("Şimdi güncelle").on_hover_text("Servisler durdurulur, güncelleme kurulur ve Locarust yeniden açılır").clicked() {
-                    let (tx, rx) = channel();
-                    self.update_download = Some(rx);
-                    let (ctx, release) = (ui.ctx().clone(), release.clone());
-                    std::thread::spawn(move || {
-                        let _ = tx.send(update::download(&release));
-                        ctx.request_repaint();
-                    });
-                }
-                ui.hyperlink_to("Neler yeni?", &release.page);
-            });
-        });
-    }
-
-    /// Arka plan işlerinin sonuçlarını alır ve çöken servisleri yeniden başlatır.
-    fn poll(&mut self) {
-        if let Some(Ok(result)) = self.starting.as_ref().map(Receiver::try_recv) {
-            self.starting = None;
-            match result {
-                Ok(stack) => {
-                    self.stack = Some(stack);
-                    self.message = "Servisler çalışıyor.".into();
-                }
-                Err(e) => self.message = e,
-            }
-        }
-        if let Some(Ok(result)) = self.task.as_ref().map(Receiver::try_recv) {
-            self.task = None;
-            self.message = result.unwrap_or_else(|e| e);
-            self.refresh();
-            // Geri yüklenen proje gibi yeni klasörler hemen siteye dönüşsün.
-            if let Some(Err(e)) = self.stack.as_ref().map(Stack::reload) {
-                self.message = e;
-            }
-        }
-        if let Some(stack) = &mut self.stack {
-            match stack.watch() {
-                Ok(revived) if !revived.is_empty() => {
-                    self.message = format!("{} çöktü ve otomatik olarak yeniden başlatıldı.", revived.join(", "));
-                }
-                Ok(_) => {}
-                Err(e) => {
-                    self.stack = None;
-                    self.message = e;
-                }
-            }
-        }
-    }
-}
-
-impl eframe::App for App {
-    fn on_exit(&mut self) {
-        // Veritabanı düzgün kapansın diye Stack burada açıkça düşürülür.
-        self.stack = None;
-    }
-
-    fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
-        let ctx = ui.ctx().clone();
-        self.poll();
-        self.poll_update(&ctx);
-        ctx.request_repaint_after(Duration::from_secs(1));
-
-        egui::CentralPanel::default().show(ui, |ui| {
-            ui.horizontal(|ui| {
-                ui.heading("Locarust");
-                ui.weak(format!("v{}", update::CURRENT));
-                if self.update.is_none() && self.update_check.is_none() && ui.small_button("Güncellemeleri denetle").clicked() {
-                    self.message = "Güncellemeler denetleniyor…".into();
-                    self.check_update(&ctx);
-                }
-            });
-            self.update_banner(ui);
-            let before = self.settings.clone();
-            ui.add_enabled_ui(self.starting.is_none(), |ui| {
-                egui::Grid::new("settings").num_columns(2).show(ui, |ui| {
-                    Self::version_picker(ui, "Nginx", &self.nginx_versions, &mut self.settings.nginx, false);
-                    Self::version_picker(ui, "PHP", &self.php_versions, &mut self.settings.php, false);
-                    Self::version_picker(ui, "MySQL / MariaDB", &self.mysql_versions, &mut self.settings.mysql, true);
-                    ui.label("Web portu");
-                    ui.add(egui::DragValue::new(&mut self.settings.port).range(1..=65535));
-                    ui.end_row();
-                    ui.label("Veritabanı portu");
-                    ui.add(egui::DragValue::new(&mut self.settings.db_port).range(1..=65535));
-                    ui.end_row();
-                    ui.label("");
-                    ui.checkbox(&mut self.settings.autostart, "Locarust açılınca servisleri başlat");
-                    ui.end_row();
-                    ui.label("");
-                    if ui.checkbox(&mut self.run_at_logon, "Windows açılınca Locarust'ı başlat").changed() {
-                        if let Err(e) = set_run_at_logon(self.run_at_logon) {
-                            self.message = e;
-                        }
-                        self.run_at_logon = run_at_logon();
-                    }
-                    ui.end_row();
-                });
-            });
-            if before != self.settings {
-                if let Err(e) = self.settings.save(&self.home) {
-                    self.message = e;
-                }
-                // Çalışırken sürüm değişirse yeni sürümle yeniden başlat.
-                let s = &self.settings;
-                let versions_changed = before.nginx != s.nginx || before.php != s.php || before.mysql != s.mysql;
-                if versions_changed && self.stack.is_some() {
-                    self.start(&ctx);
-                }
-            }
-
-            ui.horizontal(|ui| {
-                if self.starting.is_some() {
-                    ui.spinner();
-                    ui.label("Başlatılıyor…");
-                } else if self.stack.is_none() {
-                    if ui.button("▶ Başlat").clicked() {
-                        self.start(&ctx);
-                    }
-                    ui.label("Durdu");
-                } else {
-                    if ui.button("■ Durdur").clicked() {
-                        self.stack = None;
-                        self.message = "Servisler durduruldu.".into();
-                    }
-                    ui.colored_label(egui::Color32::from_rgb(40, 160, 70), "Çalışıyor");
-                    if ui.button("Yeniden başlat").clicked() {
-                        self.start(&ctx);
+            let handle = app.handle().clone();
+            tauri::async_runtime::spawn(async move {
+                if autostart {
+                    if let Err(e) = start(handle.clone()).await {
+                        notice(&handle, e);
                     }
                 }
-                if ui.button("Yenile").clicked() {
-                    self.refresh();
-                }
-                if ui.button("www").clicked() {
-                    self.open_folder(self.home.join("www"));
-                }
-                if ui.button("Loglar").clicked() {
-                    self.open_folder(self.home.join("logs"));
+                if let Ok(Some(version)) = check_update(handle.clone()).await {
+                    notice(&handle, format!("Yeni sürüm hazır: v{version}"));
                 }
             });
-
-            ui.horizontal(|ui| {
-                let db = self.db();
-                let can = db.is_some() && !self.busy();
-                if ui.add_enabled(can, egui::Button::new("Tüm veritabanlarını yedekle")).clicked() {
-                    if let Some(db) = db {
-                        let home = self.home.clone();
-                        self.message = "Veritabanları yedekleniyor…".into();
-                        self.run_task(&ctx, move || {
-                            let out = backup::backup_databases(&home, &db)?;
-                            Ok(format!("Yedek alındı: {}", out.display()))
-                        });
-                    }
-                }
-                if ui.button("Yedekler klasörü").clicked() {
-                    self.open_folder(backup::backups_dir(&self.home));
-                }
-                if self.task.is_some() {
-                    ui.spinner();
-                }
-            });
-
-            ui.separator();
-            ui.horizontal(|ui| {
-                ui.label("Yeni PHP projesi:");
-                let edit = ui.add(egui::TextEdit::singleline(&mut self.new_name).hint_text("proje-adi"));
-                ui.label(format!(".{TLD}"));
-                if !self.settings.mysql.is_empty() {
-                    ui.checkbox(&mut self.new_with_db, "Veritabanı");
-                }
-                let enter = edit.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
-                let free = !self.busy();
-                if (ui.add_enabled(free, egui::Button::new("Oluştur")).clicked() || enter) && free {
-                    self.create(&ctx);
-                }
-            });
-
-            if !self.message.is_empty() {
-                ui.label(&self.message);
-            }
-            ui.separator();
-
-            let mut add_host = None;
-            let mut backup_of = None;
-            let mut restore = None;
-            egui::ScrollArea::vertical().show(ui, |ui| {
-                if self.projects.is_empty() {
-                    ui.weak("Henüz proje yok. www klasöründeki her klasör burada görünür.");
-                }
-                let free = !self.busy();
-                for (name, registered) in &self.projects {
-                    ui.horizontal(|ui| {
-                        let url = self.settings.url(name);
-                        ui.hyperlink_to(&url, &url);
-                        if ui.button("Klasör").clicked() {
-                            let dir = self.home.join("www").join(name);
-                            if let Err(e) = std::process::Command::new("explorer").arg(dir).spawn() {
-                                self.message = e.to_string();
-                            }
-                        }
-                        if ui.add_enabled(free, egui::Button::new("Yedekle"))
-                            .on_hover_text("Proje dosyaları + aynı adlı veritabanı (servisler çalışıyorsa) tek zip")
-                            .clicked()
-                        {
-                            backup_of = Some(name.clone());
-                        }
-                        if !registered {
-                            ui.colored_label(egui::Color32::from_rgb(200, 120, 0), "hosts kaydı yok");
-                            add_host = Some(());
-                        }
-                    });
-                }
-
-                ui.add_space(8.0);
-                egui::CollapsingHeader::new(format!("Yedekler ({})", self.backups.len())).show(ui, |ui| {
-                    if self.backups.is_empty() {
-                        ui.weak("Henüz yedek yok.");
-                    }
-                    for zip in &self.backups {
-                        ui.horizontal(|ui| {
-                            ui.label(zip);
-                            if ui.add_enabled(free, egui::Button::new("Geri yükle"))
-                                .on_hover_text("Var olan proje veya veritabanının üzerine asla yazmaz")
-                                .clicked()
-                            {
-                                restore = Some(zip.clone());
-                            }
-                        });
-                    }
-                });
-            });
-
-            if add_host.is_some() || self.stale_hosts {
-                ui.separator();
-                if ui.add_enabled(!self.busy(), egui::Button::new("hosts dosyasını eşitle"))
-                    .on_hover_text("Eksik kayıtları ekler, silinmiş projelerin kayıtlarını kaldırır (tek yönetici onayı)")
-                    .clicked()
-                {
-                    let home = self.home.clone();
-                    self.run_task(&ctx, move || {
-                        sync_hosts(&home).map(|_| "hosts dosyası eşitlendi.".to_string())
-                    });
-                }
-            }
-            if let Some(name) = backup_of {
-                let (home, db) = (self.home.clone(), self.db());
-                self.message = format!("{name} yedekleniyor…");
-                self.run_task(&ctx, move || {
-                    let out = backup::backup_project(&home, &name, db.as_ref())?;
-                    let note = if db.is_none() { " (servisler kapalı olduğu için veritabanı dahil edilmedi)" } else { "" };
-                    Ok(format!("Yedek alındı: {}{note}", out.display()))
-                });
-            }
-            if let Some(zip) = restore {
-                let (home, db) = (self.home.clone(), self.db());
-                self.message = format!("{zip} geri yükleniyor…");
-                self.run_task(&ctx, move || backup::restore(&home, &zip, db.as_ref()));
-            }
-        });
-    }
+            Ok(())
+        })
+        .run(tauri::generate_context!())
+        .expect("Locarust başlatılamadı");
 }

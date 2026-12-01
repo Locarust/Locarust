@@ -28,6 +28,7 @@ LZMAUseSeparateProcess=yes
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 LicenseFile={#Root}\LICENSE
+SetupIconFile={#Root}\icons\icon.ico
 UninstallDisplayIcon={app}\locarust.exe
 UninstallDisplayName=Locarust
 CloseApplications=yes

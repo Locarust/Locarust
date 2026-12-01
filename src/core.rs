@@ -172,6 +172,59 @@ fn docroot(dir: &Path) -> PathBuf {
     if public.is_dir() { public } else { dir.to_path_buf() }
 }
 
+/// Projenin hangi teknolojiyle yazıldığını dosyalarından tahmin eder (yalnızca gösterim için).
+pub fn detect_stack(dir: &Path) -> &'static str {
+    let read = |f: &str| fs::read_to_string(dir.join(f)).unwrap_or_default();
+    if dir.join("wp-config.php").is_file() || dir.join("wp-includes").is_dir() {
+        return "WordPress";
+    }
+    if dir.join("configuration.php").is_file() && dir.join("administrator").is_dir() {
+        return "Joomla";
+    }
+    let composer = read("composer.json");
+    let php_frameworks = [
+        ("laravel/framework", "Laravel"),
+        ("drupal/core", "Drupal"),
+        ("symfony/framework-bundle", "Symfony"),
+        ("codeigniter4/framework", "CodeIgniter"),
+        ("cakephp/cakephp", "CakePHP"),
+        ("yiisoft/yii2", "Yii"),
+        ("slim/slim", "Slim"),
+    ];
+    if let Some((_, name)) = php_frameworks.iter().find(|(needle, _)| composer.contains(needle)) {
+        return name;
+    }
+    let package = read("package.json");
+    let node_frameworks = [("\"next\"", "Next.js"), ("\"nuxt\"", "Nuxt"), ("\"vite\"", "Vite"), ("\"react\"", "React"), ("\"vue\"", "Vue")];
+    if let Some((_, name)) = node_frameworks.iter().find(|(needle, _)| package.contains(needle)) {
+        return name;
+    }
+    let has_php = |d: &Path| {
+        fs::read_dir(d).into_iter().flatten().flatten().any(|e| e.path().extension().is_some_and(|x| x == "php"))
+    };
+    if !composer.is_empty() || has_php(dir) || has_php(&dir.join("public")) {
+        "PHP"
+    } else if !package.is_empty() {
+        "Node.js"
+    } else {
+        "Statik"
+    }
+}
+
+/// Klasörün diskte kapladığı toplam bayt (bağlantılar izlenmez).
+pub fn dir_size(dir: &Path) -> u64 {
+    fs::read_dir(dir)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .map(|e| match e.file_type() {
+            Ok(t) if t.is_dir() => dir_size(&e.path()),
+            Ok(t) if t.is_file() => e.metadata().map(|m| m.len()).unwrap_or(0),
+            _ => 0,
+        })
+        .sum()
+}
+
 pub fn create_php_project(home: &Path, name: &str, settings: &Settings, with_db: bool) -> Result<(), String> {
     if !valid_name(name) {
         return Err("Proje adı yalnızca küçük harf (a-z), rakam ve tire içerebilir.".into());
@@ -323,7 +376,8 @@ pub fn run_at_logon() -> bool {
 
 pub fn set_run_at_logon(on: bool) -> Result<(), String> {
     let exe = std::env::current_exe().map_err(|e| e.to_string())?;
-    let value = format!("\"{}\"", exe.display());
+    // --tray: oturum açılışında pencere açılmaz, program tepside bekler.
+    let value = format!("\"{}\" --tray", exe.display());
     let mut cmd = Command::new("reg");
     if on {
         cmd.args(["add", RUN_KEY, "/v", "Locarust", "/t", "REG_SZ", "/d", &value, "/f"]);
@@ -674,6 +728,15 @@ impl Stack {
         }
         revived.dedup();
         Ok(revived)
+    }
+
+    /// Arayüz için servislerin anlık durumu: (ad, çalışıyor mu).
+    pub fn health(&mut self) -> Vec<(&'static str, bool)> {
+        let mut out = vec![("nginx", self.nginx.alive()), ("PHP", self.php.iter_mut().all(Proc::alive))];
+        if let Some(mysql) = &mut self.mysql {
+            out.push(("MySQL", mysql.alive()));
+        }
+        out
     }
 
     /// Yeni proje eklenince nginx'i durdurmadan ayarı yeniler.

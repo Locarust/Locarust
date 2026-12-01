@@ -6,7 +6,7 @@ use std::os::windows::io::AsRawHandle;
 use std::path::{Path, PathBuf};
 use std::process::Child;
 use windows_sys::Win32::Foundation::{
-    CloseHandle, GetLastError, ERROR_ALREADY_EXISTS, HANDLE, INVALID_HANDLE_VALUE, SYSTEMTIME,
+    CloseHandle, HANDLE, INVALID_HANDLE_VALUE, SYSTEMTIME,
 };
 use windows_sys::Win32::System::Diagnostics::ToolHelp::{
     CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W, TH32CS_SNAPPROCESS,
@@ -14,10 +14,9 @@ use windows_sys::Win32::System::Diagnostics::ToolHelp::{
 use windows_sys::Win32::System::JobObjects::*;
 use windows_sys::Win32::System::SystemInformation::GetLocalTime;
 use windows_sys::Win32::System::Threading::{
-    CreateMutexW, OpenEventW, OpenProcess, QueryFullProcessImageNameW, SetEvent, TerminateProcess,
+    OpenEventW, OpenProcess, QueryFullProcessImageNameW, SetEvent, TerminateProcess,
     EVENT_MODIFY_STATE, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_TERMINATE,
 };
-use windows_sys::Win32::UI::WindowsAndMessaging::{MessageBoxW, MB_ICONINFORMATION, MB_OK};
 
 /// İçine konan süreçler (ve onların alt süreçleri) bu nesne kapanınca Windows tarafından öldürülür.
 /// Locarust çökse ya da Görev Yöneticisi'nden kapatılsa bile arkada sahipsiz nginx/php/mysqld kalmaz.
@@ -81,33 +80,6 @@ pub fn signal_mysql_shutdown(pid: u32) -> bool {
     }
 }
 
-fn wide(s: &str) -> Vec<u16> {
-    s.encode_utf16().chain([0]).collect()
-}
-
-/// Aynı klasörden ikinci kopya açılmasın (iki kopya aynı portları ve veriyi kapışır).
-/// Farklı klasörlerdeki kurulumlar birbirini engellemez. Mutex süreç boyunca bilerek açık kalır.
-pub fn single_instance(home: &Path) -> bool {
-    let key: String = home
-        .to_string_lossy()
-        .to_lowercase()
-        .chars()
-        .map(|c| if c.is_ascii_alphanumeric() { c } else { '_' })
-        .collect();
-    let name = wide(&format!("Local\\Locarust-{key}"));
-    unsafe {
-        let handle = CreateMutexW(std::ptr::null(), 0, name.as_ptr());
-        !handle.is_null() && GetLastError() != ERROR_ALREADY_EXISTS
-    }
-}
-
-pub fn message_box(text: &str) {
-    let (text, title) = (wide(text), wide("Locarust"));
-    unsafe {
-        MessageBoxW(std::ptr::null_mut(), text.as_ptr(), title.as_ptr(), MB_OK | MB_ICONINFORMATION);
-    }
-}
-
 /// Exe yolu `dir` altında olan çalışan süreçler: (pid, exe yolu).
 pub fn processes_under(dir: &Path) -> Vec<(u32, PathBuf)> {
     let prefix = dir.to_string_lossy().to_lowercase().replace('/', "\\");
@@ -139,6 +111,22 @@ pub fn processes_under(dir: &Path) -> Vec<(u32, PathBuf)> {
         CloseHandle(snap);
     }
     found
+}
+
+/// Sürecin RAM'de kapladığı alan (working set), bayt. Okunamazsa 0.
+pub fn working_set(pid: u32) -> u64 {
+    use windows_sys::Win32::System::ProcessStatus::{K32GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS};
+    unsafe {
+        let process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
+        if process.is_null() {
+            return 0;
+        }
+        let mut counters: PROCESS_MEMORY_COUNTERS = std::mem::zeroed();
+        counters.cb = std::mem::size_of::<PROCESS_MEMORY_COUNTERS>() as u32;
+        let ok = K32GetProcessMemoryInfo(process, &mut counters, counters.cb) != 0;
+        CloseHandle(process);
+        if ok { counters.WorkingSetSize as u64 } else { 0 }
+    }
 }
 
 pub fn kill(pid: u32) {
