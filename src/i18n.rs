@@ -188,7 +188,7 @@ mod tests {
         }
         let fresh = serde_json::to_string_pretty(&Value::Object(map)).unwrap() + "\n";
         let path = root.join("lang/en.json");
-        if fs::read_to_string(&path).unwrap_or_default() != fresh {
+        if fs::read_to_string(&path).unwrap_or_default().replace("\r\n", "\n") != fresh {
             fs::write(&path, fresh).unwrap();
             panic!("lang/en.json was out of date and has been rewritten; run the tests again.");
         }
