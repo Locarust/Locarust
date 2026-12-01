@@ -3,3 +3,7 @@
 /.rune
 /dist
 /gen
+
+# Landing page: kept locally until the website is up (images stay: the wiki uses site/img)
+/site/*.html
+/site/*.css
