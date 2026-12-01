@@ -39,8 +39,12 @@ pub fn check_newer_than(current: &str) -> Result<Option<Release>, String> {
         .output()
         .map_err(|e| format!("Güncelleme denetimi: {e}"))?;
     if !out.status.success() {
-        // Henüz hiç yayın yoksa GitHub 404 döner; bu bir hata değil.
-        return Ok(None);
+        let err = String::from_utf8_lossy(&out.stderr);
+        // Henüz hiç yayın yoksa GitHub 404 döner; bu bir hata değil. Ağ hataları gösterilir.
+        if err.contains("404") {
+            return Ok(None);
+        }
+        return Err(format!("Güncelleme denetlenemedi: {}", err.trim()));
     }
     let json: serde_json::Value =
         serde_json::from_slice(&out.stdout).map_err(|e| format!("Güncelleme yanıtı okunamadı: {e}"))?;
