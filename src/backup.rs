@@ -96,6 +96,19 @@ pub fn backup_databases(home: &Path, db: &Db) -> Result<PathBuf, String> {
     Ok(out)
 }
 
+/// Tek bir veritabanını <ad>_<zaman>.zip olarak yedekler (silme öncesi güvenlik ağı).
+pub fn backup_database(home: &Path, db: &Db, name: &str) -> Result<PathBuf, String> {
+    let scratch = Scratch::new(home, "backup")?;
+    db.dump(name, &scratch.0.join(format!("{name}.sql")))?;
+    let out_dir = backups_dir(home);
+    io(fs::create_dir_all(&out_dir), &out_dir)?;
+    let out = out_dir.join(format!("_databases_{}.zip", crate::win::stamp()));
+    let mut cmd = tar();
+    cmd.args(["-a", "-c", "-f"]).arg(&out).arg("-C").arg(&scratch.0).arg(".");
+    run(cmd)?;
+    Ok(out)
+}
+
 /// Yedek klasöründeki zip'ler, en yeni en üstte.
 pub fn list(home: &Path) -> Vec<String> {
     let mut found: Vec<String> = fs::read_dir(backups_dir(home))

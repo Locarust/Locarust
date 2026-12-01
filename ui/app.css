@@ -358,3 +358,14 @@ legend { padding: 0; margin-bottom: 8px; font-size: 13px; font-weight: 650; }
 .settings .segmented label { display: inline-flex; grid-template-columns: none; gap: 6px; color: var(--text); }
 .settings .segmented .hint { margin-left: 2px; }
 .comp-state { margin-left: 10px; }
+
+/* ---------- Proje ayar satırı ---------- */
+.settings-row .project-panel { display: grid; gap: 10px; }
+.settings-row .panel-line { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.settings-row .panel-title { min-width: 92px; font-weight: 600; color: var(--text); }
+.btn-danger { color: var(--red); border-color: #e9b8b8; background: #fff; }
+.btn-danger:hover { background: #fff1f1; border-color: var(--red); }
+/* ---------- PHP eklentileri ---------- */
+.ext-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 6px 14px; padding: 10px 12px; border-top: 1px solid var(--line); }
+.ext-grid .check { font-size: 13px; }
+.ext-title { padding: 8px 12px 0; font-size: 12px; font-weight: 650; color: var(--faint); border-top: 1px solid var(--line); }

@@ -126,6 +126,7 @@
           <label><span>Memcached</span><input name="memcached_port" type="number" min="1" max="65535" required></label>
           <label><span>Mailpit arayüzü</span><input name="mail_port" type="number" min="1" max="65535" required></label>
           <label><span>Mailpit SMTP</span><input name="smtp_port" type="number" min="1" max="65535" required></label>
+          <label><span>HTTPS</span><input name="https_port" type="number" min="1" max="65535" required></label>
         </div>
       </fieldset>
       <fieldset>
@@ -138,6 +139,26 @@
         <span class="hint">Servisler çalışıyorsa yeni ayarlarla yeniden başlatılır.</span>
       </div>
     </form>
+
+    <div class="settings-block">
+      <h2>Yerel HTTPS (SSL)</h2>
+      <label class="check"><input id="s-ssl" type="checkbox"> Projeleri https:// ile de sun (nginx ve Apache)</label>
+      <p class="hint" id="ssl-hint">Locarust yerel bir sertifika otoritesi oluşturur ve her projeye kendi sertifikasını verir. Windows bir kez onay ister. Firefox için about:config içinde security.enterprise_roots.enabled açık olmalı.</p>
+      <div class="row"><button class="btn" type="button" id="trust-ca" hidden>Sertifikaya güven</button></div>
+    </div>
+
+    <div class="settings-block">
+      <h2>Ayar dosyaları</h2>
+      <p class="hint">Not Defteri'nde açılır. Bunlar sizin dosyalarınızdır; Locarust üzerine yazmaz. Kaydettikten sonra "Uygula"ya basın.</p>
+      <div class="row">
+        <button class="btn btn-quiet" type="button" data-edit="php">php.ini (özel)</button>
+        <button class="btn btn-quiet" type="button" data-edit="mysql">my.ini (özel)</button>
+        <button class="btn btn-quiet" type="button" data-edit="nginx">nginx (özel)</button>
+        <button class="btn btn-quiet" type="button" data-edit="apache">Apache (özel)</button>
+        <button class="btn btn-quiet" type="button" data-edit="hosts">hosts (yönetici)</button>
+        <button class="btn" type="button" data-action="apply">Uygula</button>
+      </div>
+    </div>
 
     <div class="settings-block">
       <h2>Komut satırı</h2>

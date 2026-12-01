@@ -117,10 +117,18 @@ function toggleProjectSettings(button, name) {
   const p = overview.projects.find((x) => x.name === name);
   const options = overview.versions.php.map((v) =>
     `<option value="${esc(v)}"${v === p.phpFolder ? " selected" : ""}>${esc(versionLabel(v))}${v === overview.settings.php ? " (varsayılan)" : ""}</option>`).join("");
-  row.insertAdjacentHTML("afterend", `<tr class="settings-row"><td colspan="5">
-    <form><label>PHP sürümü <select name="php">${options}</select></label>
+  const web = overview.web === "apache" ? "Apache" : "nginx";
+  row.insertAdjacentHTML("afterend", `<tr class="settings-row"><td colspan="5"><div class="project-panel">
+    <form class="panel-line"><span class="panel-title">PHP</span><select name="php" aria-label="PHP sürümü">${options}</select>
       <button class="btn btn-primary" type="submit">Uygula</button>
-      <span class="hint">Yalnızca ${esc(name)} bu sürümle çalışır; diğer projeler etkilenmez.</span></form></td></tr>`);
+      <span class="hint">Yalnızca ${esc(name)} bu sürümle çalışır.</span></form>
+    <div class="panel-line" data-db-line><span class="panel-title">Veritabanı</span><span class="hint">Yükleniyor…</span></div>
+    <div class="panel-line"><span class="panel-title">${web} ayarı</span>
+      <button class="btn" type="button" data-site-conf="${esc(name)}">Not Defteri'nde düzenle</button>
+      <button class="btn" type="button" data-action="apply">Uygula</button>
+      ${p.customConf ? `<button class="btn btn-quiet" type="button" data-site-reset="${esc(name)}">Otomatiğe dön</button><span class="hint">Projeye özel ayar kullanılıyor.</span>` : ""}
+    </div></div></td></tr>`);
+  renderProjectDb(row.nextElementSibling.querySelector("[data-db-line]"), name);
   button.setAttribute("aria-expanded", "true");
   row.nextElementSibling.querySelector("form").addEventListener("submit", async (event) => {
     event.preventDefault();
@@ -131,6 +139,25 @@ function toggleProjectSettings(button, name) {
       refreshOverview();
     } catch { /* mesaj yazıldı */ }
   });
+}
+
+async function renderProjectDb(line, name) {
+  const title = `<span class="panel-title">Veritabanı</span>`;
+  try {
+    const db = await invoke("project_db", { name });
+    if (!db.available) {
+      line.innerHTML = `${title}<span class="hint">${esc(db.name)} · servisler kapalıyken veritabanı görülemez.</span>`;
+      return;
+    }
+    line.innerHTML = db.exists
+      ? `${title}<span><strong>${esc(db.name)}</strong> <span class="hint">${esc(db.engine)} · ${esc(db.server)} · kullanıcı ${esc(db.user)} · parola boş</span></span>
+         <button class="btn btn-quiet" type="button" data-backup="${esc(name)}">Yedekle</button>
+         <button class="btn btn-danger" type="button" data-db-drop="${esc(name)}">Sil</button>`
+      : `${title}<span class="hint">${esc(db.name)} yok.</span>
+         <button class="btn" type="button" data-db-create="${esc(name)}">Oluştur</button>`;
+  } catch (e) {
+    line.innerHTML = `${title}<span class="hint">${esc(String(e))}</span>`;
+  }
 }
 
 /** "blog_2026-12-01_14-30-05.zip" -> { name: "blog", when: "1.12.2026 14:30" } */
@@ -180,11 +207,13 @@ async function refreshOverview() {
   // Kullanıcı formda değişiklik yaparken arka plan yenilemesi girdiyi silmesin.
   if (!$("settings").contains(document.activeElement)) {
     for (const radio of form.web) radio.checked = radio.value === s.web;
-    for (const key of "port db_port pg_port redis_port memcached_port mail_port smtp_port".split(" ")) form[key].value = s[key];
+    for (const key of "port db_port pg_port redis_port memcached_port mail_port smtp_port https_port".split(" ")) form[key].value = s[key];
     form.autostart.checked = s.autostart;
   }
   $("s-logon").checked = overview.runAtLogon;
   $("s-path").checked = overview.onPath;
+  $("s-ssl").checked = overview.ssl;
+  $("trust-ca").hidden = !overview.ssl || overview.caTrusted;
   $("profiles").innerHTML = overview.profiles.length
     ? overview.profiles.map((name) => `<li><span>${esc(name)}</span><span class="row">
         <button class="btn" type="button" data-profile-apply="${esc(name)}">Uygula</button>
@@ -199,7 +228,7 @@ async function refreshOverview() {
 // ---------- Etkileşimler ----------
 
 document.addEventListener("click", async (event) => {
-  const el = event.target.closest("button");
+  const el = event.target.closest("button, input[data-ext]");
   if (!el) return;
   const d = el.dataset;
   try {
@@ -217,6 +246,18 @@ document.addEventListener("click", async (event) => {
     else if (d.action === "terminal") await invoke("open_terminal");
     else if (d.profileApply) { await run(el, "apply_profile", { name: d.profileApply }); refreshOverview(); }
     else if (d.profileDelete) { await run(el, "delete_profile", { name: d.profileDelete }); say("Profil silindi.", "ok"); refreshOverview(); }
+    else if (d.siteConf) await run(el, "edit_site_conf", { name: d.siteConf });
+    else if (d.siteReset) { await run(el, "reset_site_conf", { name: d.siteReset }); refreshOverview(); }
+    else if (d.action === "apply") await run(el, "apply_configs", {}, "Uygulanıyor…");
+    else if (d.edit) await invoke("edit_config", { target: d.edit });
+    else if (d.dbCreate) { await run(el, "create_project_db", { name: d.dbCreate }); renderProjectDb(el.closest("[data-db-line]"), d.dbCreate); }
+    else if (d.dbDrop) {
+      // İki adımlı onay: ilk tık uyarır, ikinci tık siler (silmeden önce yedek alınır).
+      if (el.dataset.confirm !== "1") { el.dataset.confirm = "1"; el.textContent = "Emin misiniz? Sil"; return; }
+      await run(el, "drop_project_db", { name: d.dbDrop }, "Yedekleniyor ve siliniyor…");
+      renderProjectDb(el.closest("[data-db-line]"), d.dbDrop);
+    }
+    else if (d.ext) { await run(null, "set_php_extension", { name: d.ext, on: el.checked }, "Uygulanıyor…"); }
     else if (d.action === "fix-hosts") { await run(el, "fix_hosts", {}, "Yönetici onayı bekleniyor…"); refreshOverview(); }
   } catch (e) {
     if (!$("message").textContent) say(String(e), "error");
@@ -261,7 +302,7 @@ $("settings").addEventListener("submit", async (event) => {
   event.preventDefault();
   const f = event.target.elements;
   const settings = { web: f.web.value, autostart: f.autostart.checked };
-  for (const key of "port db_port pg_port redis_port memcached_port mail_port smtp_port".split(" ")) settings[key] = Number(f[key].value);
+  for (const key of "port db_port pg_port redis_port memcached_port mail_port smtp_port https_port".split(" ")) settings[key] = Number(f[key].value);
   try {
     const restart = await run(event.submitter, "save_settings", { settings });
     say("Ayarlar kaydedildi.", "ok");
@@ -292,6 +333,14 @@ $("s-path").addEventListener("change", async (event) => {
   }
 });
 
+$("s-ssl").addEventListener("change", async (event) => {
+  try {
+    await run(null, "set_ssl", { on: event.target.checked }, event.target.checked ? "Sertifikalar hazırlanıyor (Windows onay isteyebilir)…" : "HTTPS kapatılıyor…");
+    refreshOverview();
+  } catch { event.target.checked = !event.target.checked; }
+});
+$("trust-ca").addEventListener("click", (event) => run(event.currentTarget, "trust_ca", {}, "Windows onayı bekleniyor…").then(refreshOverview).catch(() => {}));
+
 $("profile-form").addEventListener("submit", async (event) => {
   event.preventDefault();
   try {
@@ -312,6 +361,12 @@ async function refreshComponents() {
     if (!comps.length) return "";
     return `<section class="comp-group"><h3>${esc(title)}</h3>${comps.map((c) => renderComponent(c, catalog.web)).join("")}</section>`;
   }).join("");
+  const php = [...document.querySelectorAll(".comp")].find((el) => el.querySelector(".comp-name")?.textContent === "PHP");
+  if (php) {
+    const list = await invoke("php_extensions");
+    php.insertAdjacentHTML("beforeend", `<div class="ext-title">Eklentiler (tüm PHP sürümleri; değişince servisler yeniden başlar)</div>
+      <div class="ext-grid">${list.map((x) => `<label class="check"><input type="checkbox" data-ext="${esc(x.name)}"${x.on ? " checked" : ""}> ${esc(x.name)}</label>`).join("")}</div>`);
+  }
 }
 
 function renderComponent(c, web) {

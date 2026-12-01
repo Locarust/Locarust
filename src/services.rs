@@ -40,13 +40,46 @@ const APACHE_MODULES: &[&str] = &[
     "access_compat", "actions", "alias", "auth_basic", "authn_core", "authn_file", "authz_core",
     "authz_groupfile", "authz_host", "authz_user", "deflate", "dir", "env", "expires", "filter",
     "headers", "include", "lbmethod_byrequests", "log_config", "mime", "negotiation", "proxy",
-    "proxy_balancer", "proxy_fcgi", "rewrite", "setenvif", "slotmem_shm",
+    "proxy_balancer", "proxy_fcgi", "rewrite", "setenvif", "slotmem_shm", "socache_shmcb", "ssl",
 ];
+
+/// Bir projenin üretilmiş Apache sanal sunucuları (http ve açıksa https).
+pub fn apache_site(home: &Path, settings: &Settings, name: &str) -> String {
+    let root = slash(&docroot(&home.join("www").join(name)));
+    let pool = settings.pool_of(home, name);
+    let body = format!(
+        r#"    ServerName {name}.{TLD}
+    ServerAlias *.{name}.{TLD}
+    DocumentRoot "{root}"
+    <Directory "{root}">
+        Options FollowSymLinks
+        AllowOverride All
+        Require all granted
+        CGIPassAuth On
+    </Directory>
+    <FilesMatch "\.php$">
+        SetHandler "proxy:balancer://php{pool}/"
+    </FilesMatch>
+"#
+    );
+    let mut out = format!("\n<VirtualHost 127.0.0.1:{}>\n{body}</VirtualHost>\n", settings.port);
+    if settings.ssl {
+        let (crt, key) = crate::ssl::site_files(home, name);
+        out.push_str(&format!(
+            "<VirtualHost 127.0.0.1:{}>\n{body}    SSLEngine on\n    SSLCertificateFile \"{}\"\n    SSLCertificateKeyFile \"{}\"\n</VirtualHost>\n",
+            settings.https_port,
+            slash(&crt),
+            slash(&key)
+        ));
+    }
+    out
+}
 
 pub fn apache_conf(home: &Path, settings: &Settings) -> String {
     let dir = bin(home, "apache", &settings.apache);
     let port = settings.port;
     let pools = settings.php_pools(home);
+    let _ = &pools;
     let modules: String = APACHE_MODULES
         .iter()
         .filter(|m| dir.join(format!("modules/mod_{m}.so")).is_file())
@@ -60,28 +93,24 @@ pub fn apache_conf(home: &Path, settings: &Settings) -> String {
         .collect();
     let sites: String = projects(home)
         .iter()
-        .map(|name| {
-            let root = slash(&docroot(&home.join("www").join(name)));
-            let pool = pools.iter().position(|v| v == settings.php_for(name)).unwrap_or(0);
-            format!(
-                r#"
-<VirtualHost 127.0.0.1:{port}>
-    ServerName {name}.{TLD}
-    DocumentRoot "{root}"
-    <Directory "{root}">
-        Options FollowSymLinks
-        AllowOverride All
-        Require all granted
-        CGIPassAuth On
-    </Directory>
-    <FilesMatch "\.php$">
-        SetHandler "proxy:balancer://php{pool}/"
-    </FilesMatch>
-</VirtualHost>
-"#
-            )
+        .map(|name| match fs::read_to_string(site_override(home, name, "apache")) {
+            Ok(custom) => format!("\n# {name}: etc/sites/{name}.apache.conf (projeye özel)\n{custom}\n"),
+            Err(_) => apache_site(home, settings, name),
         })
         .collect();
+    let https = if settings.ssl {
+        let (crt, key) = crate::ssl::site_files(home, "localhost");
+        format!(
+            "Listen 127.0.0.1:{port}\nSSLProtocol all -SSLv3 -TLSv1 -TLSv1.1\n<VirtualHost 127.0.0.1:{port}>\n    ServerName localhost\n    DocumentRoot \"{empty}\"\n    SSLEngine on\n    SSLCertificateFile \"{crt}\"\n    SSLCertificateKeyFile \"{key}\"\n</VirtualHost>\n",
+            port = settings.https_port,
+            empty = slash(&home.join("temp")),
+            crt = slash(&crt),
+            key = slash(&key),
+        )
+    } else {
+        String::new()
+    };
+    let custom = slash(&home.join("etc/apache/custom.conf"));
     format!(
         r#"# Locarust her başlatmada yeniden üretir; elle yapılan değişiklikler silinir.
 ServerRoot "{root}"
@@ -116,7 +145,9 @@ CustomLog "{logs}/apache-access.log" common
     ServerName localhost
     DocumentRoot "{empty}"
 </VirtualHost>
-{sites}"#,
+{https}{sites}
+Include "{custom}"
+"#,
         root = slash(&dir),
         logs = slash(&home.join("logs")),
         empty = slash(&home.join("temp")),

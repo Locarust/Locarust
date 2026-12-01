@@ -122,6 +122,7 @@ pub const PORTS: &[(&str, u16)] = &[
     ("memcached_port", 11211),
     ("mail_port", 8025),
     ("smtp_port", 1025),
+    ("https_port", 443),
 ];
 
 #[derive(Clone, PartialEq, Default)]
@@ -149,6 +150,11 @@ pub struct Settings {
     pub smtp_port: u16,
     /// Locarust açılınca servisleri kendiliğinden başlat.
     pub autostart: bool,
+    /// Yerel HTTPS (yerel CA ile imzalı site sertifikaları).
+    pub ssl: bool,
+    pub https_port: u16,
+    /// PHP eklenti tercihleri (varsayılan listeden farkı): eklenti -> açık mı.
+    pub php_ext: BTreeMap<String, bool>,
     /// Varsayılandan farklı PHP sürümü seçilmiş projeler: proje adı -> sürüm klasörü.
     pub project_php: BTreeMap<String, String>,
     /// Kayıtlı sürüm setleri: profil adı -> (servis -> sürüm, "web" -> sunucu).
@@ -201,6 +207,7 @@ impl Settings {
             "memcached_port" => self.memcached_port,
             "mail_port" => self.mail_port,
             "smtp_port" => self.smtp_port,
+            "https_port" => self.https_port,
             _ => 0,
         }
     }
@@ -214,6 +221,7 @@ impl Settings {
             "memcached_port" => &mut self.memcached_port,
             "mail_port" => &mut self.mail_port,
             "smtp_port" => &mut self.smtp_port,
+            "https_port" => &mut self.https_port,
             _ => return,
         };
         if value != 0 {
@@ -248,6 +256,8 @@ impl Settings {
             s.set_port(key, value.unwrap_or(*default));
         }
         s.autostart = json["autostart"].as_bool().unwrap_or(false);
+        s.ssl = json["ssl"].as_bool().unwrap_or(false);
+        s.php_ext = serde_json::from_value(json["php_ext"].clone()).unwrap_or_default();
         s.project_php = json["projects"]
             .as_object()
             .map(|o| {
@@ -271,6 +281,8 @@ impl Settings {
             map.insert(key.to_string(), self.port_of(key).into());
         }
         map.insert("autostart".into(), self.autostart.into());
+        map.insert("ssl".into(), self.ssl.into());
+        map.insert("php_ext".into(), serde_json::to_value(&self.php_ext).unwrap_or_default());
         let projects: serde_json::Map<_, _> =
             self.project_php.iter().map(|(k, v)| (k.clone(), serde_json::json!({ "php": v }))).collect();
         map.insert("projects".into(), projects.into());
@@ -324,10 +336,17 @@ impl Settings {
     }
 
     pub fn url(&self, project: &str) -> String {
-        match self.port {
-            80 => format!("http://{project}.{TLD}/"),
-            p => format!("http://{project}.{TLD}:{p}/"),
+        match (self.ssl, self.port, self.https_port) {
+            (true, _, 443) => format!("https://{project}.{TLD}/"),
+            (true, _, p) => format!("https://{project}.{TLD}:{p}/"),
+            (false, 80, _) => format!("http://{project}.{TLD}/"),
+            (false, p, _) => format!("http://{project}.{TLD}:{p}/"),
         }
+    }
+
+    /// Projenin PHP havuzu (nginx upstream / Apache balancer numarası).
+    pub fn pool_of(&self, home: &Path, project: &str) -> usize {
+        self.php_pools(home).iter().position(|v| v == self.php_for(project)).unwrap_or(0)
     }
 }
 
@@ -633,6 +652,52 @@ pub(crate) fn port_busy(port: u16) -> bool {
     TcpStream::connect_timeout(&addr, Duration::from_millis(250)).is_ok()
 }
 
+/// Kullanıcının projeye özel düzenlediği web sunucusu ayarı; varsa Locarust o projenin
+/// bloğunu üretmez, bu dosyayı olduğu gibi kullanır. `web`: "nginx" veya "apache".
+pub fn site_override(home: &Path, name: &str, web: &str) -> PathBuf {
+    home.join("etc/sites").join(format!("{name}.{web}.conf"))
+}
+
+/// Bir projenin üretilmiş nginx sunucu bloğu (http ve açıksa https).
+pub fn nginx_site(home: &Path, settings: &Settings, name: &str) -> String {
+    let conf = slash(&home.join("bin/nginx").join(&settings.nginx).join("conf"));
+    let root = slash(&docroot(&home.join("www").join(name)));
+    let pool = settings.pool_of(home, name);
+    let port = settings.port;
+    let ssl = if settings.ssl {
+        let (crt, key) = crate::ssl::site_files(home, name);
+        format!(
+            "        listen 127.0.0.1:{} ssl;\n        ssl_certificate \"{}\";\n        ssl_certificate_key \"{}\";\n",
+            settings.https_port,
+            slash(&crt),
+            slash(&key)
+        )
+    } else {
+        String::new()
+    };
+    format!(
+        r#"
+    server {{
+        listen 127.0.0.1:{port};
+{ssl}        server_name {name}.{TLD} *.{name}.{TLD};
+        root "{root}";
+        index index.php index.html;
+
+        location ~ /\.(?!well-known) {{ deny all; }}
+        location ~* ^/locarust\.txt {{ deny all; }}
+        location / {{ try_files $uri $uri/ /index.php?$query_string; }}
+        location ~ \.php$ {{
+            try_files $uri =404;
+            include "{conf}/fastcgi_params";
+            fastcgi_param SCRIPT_FILENAME $document_root$fastcgi_script_name;
+            fastcgi_param HTTPS $https if_not_empty;
+            fastcgi_pass php{pool};
+        }}
+    }}
+"#
+    )
+}
+
 fn nginx_conf(home: &Path, nginx_dir: &Path, settings: &Settings) -> String {
     let port = settings.port;
     let conf = slash(&nginx_dir.join("conf"));
@@ -645,33 +710,26 @@ fn nginx_conf(home: &Path, nginx_dir: &Path, settings: &Settings) -> String {
         .collect();
     let sites: String = projects(home)
         .iter()
-        .map(|name| {
-            let root = slash(&docroot(&home.join("www").join(name)));
-            let pool = pools.iter().position(|v| v == settings.php_for(name)).unwrap_or(0);
-            format!(
-                r#"
-    server {{
-        listen 127.0.0.1:{port};
-        server_name {name}.{TLD};
-        root "{root}";
-        index index.php index.html;
-
-        location ~ /\.(?!well-known) {{ deny all; }}
-        location ~* ^/locarust\.txt {{ deny all; }}
-        location / {{ try_files $uri $uri/ /index.php?$query_string; }}
-        location ~ \.php$ {{
-            try_files $uri =404;
-            include "{conf}/fastcgi_params";
-            fastcgi_param SCRIPT_FILENAME $document_root$fastcgi_script_name;
-            fastcgi_pass php{pool};
-        }}
-    }}
-"#
-            )
+        .map(|name| match fs::read_to_string(site_override(home, name, "nginx")) {
+            Ok(custom) => format!("\n    # {name}: etc/sites/{name}.nginx.conf (projeye özel)\n{custom}\n"),
+            Err(_) => nginx_site(home, settings, name),
         })
         .collect();
+    let default_ssl = if settings.ssl {
+        let (crt, key) = crate::ssl::site_files(home, "localhost");
+        format!(
+            "        listen 127.0.0.1:{} ssl default_server;\n        ssl_certificate \"{}\";\n        ssl_certificate_key \"{}\";\n",
+            settings.https_port,
+            slash(&crt),
+            slash(&key)
+        )
+    } else {
+        String::new()
+    };
+    let custom = slash(&home.join("etc/nginx/custom.conf"));
     format!(
-        r#"# Locarust her başlatmada yeniden üretir; elle yapılan değişiklikler silinir.
+        r#"# Locarust her başlatmada yeniden üretir. Genel değişiklikler: etc/nginx/custom.conf,
+# projeye özel: etc/sites/<proje>.nginx.conf
 worker_processes 1;
 error_log logs/nginx-error.log;
 pid logs/nginx.pid;
@@ -683,15 +741,38 @@ http {{
     access_log logs/nginx-access.log;
     server_names_hash_bucket_size 128;
     client_max_body_size 128m;
+    include "{custom}";
 
 {upstream}
     server {{
         listen 127.0.0.1:{port} default_server;
-        return 404;
+{default_ssl}        return 404;
     }}
 {sites}}}
 "#
     )
+}
+
+/// Bu PHP sürümünde bulunan eklentiler ve açık olup olmadıkları (varsayılan liste + kullanıcı tercihi).
+pub fn php_extensions(php_dir: &Path, settings: &Settings) -> Vec<(String, bool)> {
+    let mut found: Vec<String> = fs::read_dir(php_dir.join("ext"))
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter_map(|e| {
+            let n = e.file_name().to_string_lossy().into_owned();
+            n.strip_prefix("php_")?.strip_suffix(".dll").map(String::from)
+        })
+        .collect();
+    found.sort();
+    found
+        .into_iter()
+        .map(|name| {
+            let default = PHP_EXTENSIONS.contains(&name.as_str());
+            let on = settings.php_ext.get(&name).copied().unwrap_or(default);
+            (name, on)
+        })
+        .collect()
 }
 
 /// Her başlatmada yeniden üretilir: klasör taşınsa da yollar hep doğru kalır.
@@ -724,12 +805,9 @@ session.save_path = "{temp}"
 "#,
         slash(&ext)
     ));
-    for name in PHP_EXTENSIONS {
-        // Sürüme göre bazı eklentiler yoktur ya da PHP'ye gömülüdür.
-        if ext.join(format!("php_{name}.dll")).is_file() {
-            let key = if *name == "opcache" { "zend_extension" } else { "extension" };
-            ini.push_str(&format!("{key}={name}\n"));
-        }
+    for name in php_extensions(php_dir, settings).into_iter().filter(|(_, on)| *on).map(|(n, _)| n) {
+        let key = if name == "opcache" || name == "xdebug" { "zend_extension" } else { "extension" };
+        ini.push_str(&format!("{key}={name}\n"));
     }
     ini.push_str(&crate::services::php_mail_ini(settings));
     ini.push_str("\n; --- etc/php/custom.ini ---\n");
@@ -807,7 +885,7 @@ impl Proc {
 fn kill_tree(child: &mut Child) {
     if matches!(child.try_wait(), Ok(None)) {
         let pid = child.id().to_string();
-        let _ = hidden(Command::new("taskkill").args(["/T", "/F", "/PID", &pid])).status();
+        let _ = hidden(Command::new("taskkill").args(["/T", "/F", "/PID", &pid])).stdout(Stdio::null()).stderr(Stdio::null()).status();
     }
     let _ = child.kill();
     let _ = child.wait();
@@ -875,9 +953,20 @@ fn write_nginx_conf(home: &Path, nginx_dir: &Path, settings: &Settings) -> Resul
 
 /// Seçili web sunucusunun ayarını yazar ve doğrulatır.
 fn write_web_conf(home: &Path, settings: &Settings) -> Result<(), String> {
-    for dir in ["logs", "temp", "www"] {
+    for dir in ["logs", "temp", "www", "etc/sites"] {
         let dir = home.join(dir);
         io(fs::create_dir_all(&dir), &dir)?;
+    }
+    for (file, text) in [
+        ("etc/nginx/custom.conf", "# Kendi nginx ayarlarınız (http bloğu içine eklenir). Locarust bu dosyaya dokunmaz.\n"),
+        ("etc/apache/custom.conf", "# Kendi Apache ayarlarınız (sona eklenir). Locarust bu dosyaya dokunmaz.\n"),
+    ] {
+        if !home.join(file).exists() {
+            write(&home.join(file), text)?;
+        }
+    }
+    if settings.ssl {
+        crate::ssl::ensure_all(home, &projects(home))?;
     }
     if settings.web == "apache" {
         crate::services::write_apache_conf(home, settings)
@@ -952,6 +1041,9 @@ impl Stack {
             ports.push(settings.db_port);
         }
         ports.extend(crate::services::extra_ports(settings));
+        if settings.ssl {
+            ports.push(settings.https_port);
+        }
         if let Some(port) = ports.into_iter().find(|p| port_busy(*p)) {
             return Err(format!("{port} portu başka bir program tarafından kullanılıyor (Laragon/XAMPP açık olabilir)."));
         }
@@ -1266,6 +1358,39 @@ mod tests {
             done
         });
         assert!(shut, "PostgreSQL düzgün kapanmadı");
+    }
+
+    /// Yerel HTTPS: nginx ve Apache, proje sertifikasıyla https üzerinden PHP sunar.
+    #[test]
+    #[ignore]
+    fn https_on_nginx_and_apache() {
+        let home = home();
+        let mut s = Settings::load(&home);
+        s.mysql = String::new();
+        s.postgresql = String::new();
+        s.redis = String::new();
+        s.memcached = String::new();
+        s.mailpit = String::new();
+        s.ssl = true;
+        s.port = 18085;
+        s.https_port = 18443;
+        let name = format!("tls-{}", std::process::id());
+        create_php_project(&home, &name, &s, false).unwrap();
+        let result = std::panic::catch_unwind(|| {
+            for web in ["nginx", "apache"] {
+                let s = Settings { web: web.into(), ..s.clone() };
+                let _stack = Stack::start(&home, &s).unwrap();
+                let url = format!("https://{name}.{TLD}:{}/", s.https_port);
+                let out = Command::new(crate::update::system32("curl.exe"))
+                    .args(["-sk", "--resolve", &format!("{name}.{TLD}:{}:127.0.0.1", s.https_port), &url])
+                    .output()
+                    .unwrap();
+                let body = String::from_utf8_lossy(&out.stdout);
+                assert!(body.contains("PHP "), "{web} https: {body}");
+            }
+        });
+        fs::remove_dir_all(home.join("www").join(&name)).unwrap();
+        assert!(result.is_ok());
     }
 
     /// Gerçek nginx + PHP ister: `cargo test -- --ignored`
