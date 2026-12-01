@@ -1,0 +1,1 @@
+Locarust · MIT © Ali Çömez ([Slaweally](https://comez.dev)) · Powered by [Megabre](https://www.megabre.com) · [Download](https://github.com/Megabre/Locarust/releases/latest) · [Guide](https://github.com/Megabre/Locarust/blob/main/docs/GUIDE.md) · [Discussions](https://github.com/Megabre/Locarust/discussions)

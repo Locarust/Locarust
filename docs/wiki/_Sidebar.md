@@ -1,0 +1,37 @@
+**[Locarust](Home)**
+
+**Getting started**
+- [Installation](Installation)
+- [Quick start](Quick-start)
+
+**Using Locarust**
+- [Projects](Projects)
+- [Apps](Apps)
+- [Configuration](Configuration)
+- [Components and PHP extensions](Components-and-PHP-extensions)
+- [Databases](Databases)
+- [Backups](Backups)
+- [Local HTTPS](Local-HTTPS)
+- [Command line](Command-line)
+- [Settings](Settings)
+
+**Help**
+- [Troubleshooting](Troubleshooting)
+- [FAQ](FAQ)
+- [For AI assistants](For-AI-assistants)
+- [Contributing](Contributing)
+
+---
+
+**🇹🇷 [Türkçe](Ana-Sayfa)**
+- [Kurulum](Kurulum)
+- [Hızlı başlangıç](Hızlı-Başlangıç)
+- [Projeler](Projeler)
+- [Uygulamalar](Uygulamalar)
+- [Yapılandırma](Yapılandırma)
+- [Sorun giderme](Sorun-Giderme)
+- [SSS](SSS)
+
+---
+
+[⬇️ Download](https://github.com/Megabre/Locarust/releases/latest) · [💬 Discussions](https://github.com/Megabre/Locarust/discussions)
