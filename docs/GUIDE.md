@@ -160,6 +160,16 @@ Settings → Port doctor lists every port Locarust needs, the program holding it
 - Settings → Scheduled tasks runs a command in a project folder every N minutes while the services are on, with that project's PHP (e.g. `php artisan schedule:run` every minute). Output goes to `logs\cron.log`. Stored in `locarust.json` (`cron`).
 - Components shows patch releases of installed versions (PHP 8.4.27 → 8.4.28, never a new minor line); Locarust checks the catalog every hour and tells you once.
 
+## Publishing to a server (FTP / FTPS / SFTP)
+
+- Project settings → Server → **Connect to a server**: protocol, host, port, user, password (or an SFTP RSA key file), server folder (e.g. `/public_html`). **Save and test** connects before saving.
+- **Changes and publish** compares the project with the server against the last-sync state: new / changed / deleted here (to publish), new / changed / deleted on the server (to download), and files changed on both sides (you pick the direction). Only ticked files move; deletions are never ticked by default.
+- Before a server file is overwritten its current copy goes to `backups\<project>_server_<time>\`; local files replaced by a download go to `backups\<project>_local_<time>\`.
+- **From a server** (next to New project) downloads a whole site into a new project.
+- `.locarustignore` in the project (created on first connect) lists patterns that never move: `.env`, `wp-config.php`, `configuration.php`, `LocalSettings.php`, caches, logs. `.git` and `node_modules` are always skipped.
+- Stored in `etc\deploy\<project>.json` (connection, last-sync state) and `<project>.secret` (password, DPAPI-encrypted for the Windows user). SFTP pins the server key on first connect and refuses a changed key.
+- Databases are not synced; export and import them yourself.
+
 ## Backups
 
 - Project backup: `backups\<project>_<time>.zip` with the project folder and `database.sql` (when the database exists and MySQL runs). `node_modules` is skipped.
@@ -213,6 +223,7 @@ Working on Locarust's source code? See [AGENTS.md](../AGENTS.md).
 | `src/catalog.rs` + `catalog.json` | Component catalog and installer |
 | `src/cache.rs` | Download cache and progress |
 | `src/backup.rs` | Backups and restore |
+| `src/deploy.rs` | Publishing over FTP/FTPS/SFTP: change detection, upload/download, server backups, `.locarustignore` |
 | `src/ssl.rs` | Local certificate authority |
 | `src/update.rs` | GitHub Releases updater |
 | `src/i18n.rs` + `lang/` | Translations |

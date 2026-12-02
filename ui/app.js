@@ -138,6 +138,7 @@ function renderProjects(list) {
       <button class="icon-btn" type="button" data-site="${esc(p.name)}" title="${esc(t("Open in browser"))}" aria-label="${esc(`${t("Open in browser")}: ${p.name}`)}">${icon("external")}</button>
       <button class="icon-btn" type="button" data-folder="${esc(p.name)}" title="${esc(t("Open folder"))}" aria-label="${esc(`${t("Open folder")}: ${p.name}`)}">${icon("folder")}</button>
       <button class="icon-btn" type="button" data-tool="cmd" data-project="${esc(p.name)}" title="${esc(t("Terminal (with this project's PHP)"))}" aria-label="${esc(`${t("Terminal (with this project's PHP)")}: ${p.name}`)}">${icon("terminal")}</button>
+      ${p.server ? `<button class="icon-btn" type="button" data-deploy="${esc(p.name)}" title="${esc(t("Publish to the server"))}" aria-label="${esc(`${t("Publish to the server")}: ${p.name}`)}">${icon("upload")}</button>` : ""}
       ${overview.tools?.code ? `<button class="icon-btn" type="button" data-tool="code" data-project="${esc(p.name)}" title="${esc(t("Open in VS Code"))}" aria-label="${esc(`${t("Open in VS Code")}: ${p.name}`)}">${icon("code")}</button>` : ""}
       <button class="icon-btn" type="button" data-backup="${esc(p.name)}" title="${esc(t("Back up (files + database)"))}" aria-label="${esc(`${t("Back up (files + database)")}: ${p.name}`)}">${icon("archive")}</button>
       <button class="icon-btn" type="button" data-settings="${esc(p.name)}" aria-expanded="false" title="${esc(t("Project settings"))}" aria-label="${esc(`${t("Project settings")}: ${p.name}`)}">${icon("settings")}</button>
@@ -168,6 +169,11 @@ function toggleProjectSettings(button, name) {
       ${overview.tools.bash ? `<button class="btn" type="button" data-tool="bash" data-project="${esc(name)}">${icon("terminal")}<span>Git Bash</span></button>` : ""}
       ${overview.tools.code ? `<button class="btn" type="button" data-tool="code" data-project="${esc(name)}">${icon("code")}<span>VS Code</span></button>` : ""}
       <span class="hint">${esc(t("php and composer use this project's PHP version there."))}</span>
+    </div>
+    <div class="panel-line"><span class="panel-title">${esc(t("Server"))}</span>
+      ${p.server
+        ? `<button class="btn btn-primary" type="button" data-deploy="${esc(name)}">${icon("upload")}<span>${esc(t("Changes and publish"))}</span></button><span class="hint">${esc(p.server)}</span>`
+        : `<button class="btn" type="button" data-deploy="${esc(name)}">${icon("upload")}<span>${esc(t("Connect to a server (FTP / SFTP)"))}</span></button><span class="hint">${esc(t("Publish only the files you changed."))}</span>`}
     </div>
     <div class="panel-line" data-db-line><span class="panel-title">${esc(t("Database"))}</span><span class="hint">${esc(t("Loading…"))}</span></div>
     <div class="panel-line"><span class="panel-title">${esc(t("{server} config", { server: web }))}</span>
@@ -297,7 +303,9 @@ document.addEventListener("click", async (event) => {
   if (el.tagName === "A") event.preventDefault();
   const d = el.dataset;
   try {
-    if (d.tool) await invoke("open_tool", { tool: d.tool, name: d.project || null });
+    if (d.deploy) await openDeploy(d.deploy, false);
+    else if (d.deployClone !== undefined) await openDeploy("", true);
+    else if (d.tool) await invoke("open_tool", { tool: d.tool, name: d.project || null });
     else if (d.site) await invoke("open", { target: "site", name: d.site });
     else if (d.folder) await invoke("open", { target: "folder", name: d.folder });
     else if (d.open) await invoke("open", { target: d.open });
@@ -505,6 +513,178 @@ $("s-lang").addEventListener("change", async (event) => {
     location.reload();
   } catch (e) { say(String(e), "error"); }
 });
+
+// ---------- Server: FTP / FTPS / SFTP ----------
+
+/** state -> [label, side]: "publish" (local change), "download" (server change), "both" (pick one). */
+const DEPLOY_STATES = {
+  added: ["New", "publish"], modified: ["Changed", "publish"], deleted: ["Deleted here; delete on the server", "publish"],
+  server_added: ["New on the server", "download"], server_modified: ["Changed on the server", "download"],
+  server_deleted: ["Deleted on the server; delete here", "download"],
+  conflict: ["Changed on both sides", "both"], differs: ["Different, never synced", "both"],
+};
+// Listed so lang/en.json picks them up; DEPLOY_STATES holds the English keys.
+void [t("New"), t("Changed"), t("Deleted here; delete on the server"), t("New on the server"), t("Changed on the server"),
+  t("Deleted on the server; delete here"), t("Changed on both sides"), t("Different, never synced")];
+let deploy = { name: "", clone: false, changes: [] };
+
+function deployFields() {
+  const proto = $("dp-protocol").value;
+  document.querySelectorAll("#deploy-form [data-proto]").forEach((el) => { el.hidden = el.dataset.proto !== proto; });
+  if (["", "21", "22"].includes($("dp-port").value)) $("dp-port").value = proto === "sftp" ? 22 : 21;
+}
+$("dp-protocol").addEventListener("change", deployFields);
+
+function deployView(view) {
+  $("deploy-form").hidden = view !== "form";
+  $("deploy-changes").hidden = view !== "changes";
+}
+
+function deployBusy(on) {
+  $("dp-progress").hidden = !on;
+  if (on) { $("dp-bar").removeAttribute("value"); $("dp-step").textContent = t("Connecting…"); }
+  document.querySelectorAll("#deploy-dialog button").forEach((b) => { if (b.closest("form")?.method !== "dialog") b.disabled = on; });
+  if (!on) updateDeployButtons();
+}
+
+async function openDeploy(name, clone) {
+  deploy = { name, clone, changes: [] };
+  const info = clone ? null : await invoke("deploy_info", { name });
+  const r = info?.remote || { protocol: "sftp", host: "", port: 22, user: "", path: "/public_html", key_file: "", insecure_tls: false };
+  $("deploy-title").textContent = clone ? t("New project from a server") : t("{name} · server", { name });
+  document.querySelectorAll("#deploy-form [data-clone-only]").forEach((el) => { el.hidden = !clone; });
+  $("dp-name").required = clone;
+  $("dp-name").value = "";
+  $("dp-protocol").value = r.protocol;
+  $("dp-host").value = r.host;
+  $("dp-port").value = r.port || "";
+  $("dp-user").value = r.user;
+  $("dp-path").value = r.path;
+  $("dp-key").value = r.key_file;
+  $("dp-insecure").checked = r.insecure_tls;
+  $("dp-pass").value = "";
+  $("dp-pass").placeholder = info?.hasPassword ? t("(saved)") : "";
+  $("dp-submit").textContent = clone ? t("Download the site") : t("Save and test");
+  $("dp-forget").hidden = !info;
+  $("dp-server").textContent = info ? `${r.protocol}://${r.user}@${r.host}${r.path}` : "";
+  deployFields();
+  $("dp-progress").hidden = true;
+  deployView(info ? "changes" : "form");
+  $("dp-list").innerHTML = "";
+  $("deploy-dialog").showModal();
+  if (info) await refreshDeploy();
+  else (clone ? $("dp-name") : $("dp-host")).focus();
+}
+
+function remoteFromForm() {
+  return {
+    protocol: $("dp-protocol").value, host: $("dp-host").value.trim(), port: Number($("dp-port").value) || 0,
+    user: $("dp-user").value.trim(), path: $("dp-path").value.trim(), key_file: $("dp-key").value.trim(),
+    insecure_tls: $("dp-insecure").checked,
+  };
+}
+
+$("deploy-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const remote = remoteFromForm();
+  const password = $("dp-pass").value;
+  deployBusy(true);
+  try {
+    if (deploy.clone) {
+      await run(null, "deploy_clone", { name: $("dp-name").value, remote, password });
+      $("deploy-dialog").close();
+      refreshOverview();
+      return;
+    }
+    await run(null, "deploy_save", { name: deploy.name, remote, password: password || null });
+    $("dp-server").textContent = `${remote.protocol}://${remote.user}@${remote.host}${remote.path}`;
+    $("dp-forget").hidden = false;
+    deployView("changes");
+    refreshOverview();
+    deployBusy(false);
+    await refreshDeploy();
+  } catch { /* message shown */ } finally { deployBusy(false); }
+});
+
+async function refreshDeploy() {
+  deployBusy(true);
+  try {
+    deploy.changes = await run(null, "deploy_status", { name: deploy.name });
+    renderDeployList();
+    say(deploy.changes.length ? t("{count} differences found.", { count: deploy.changes.length }) : t("Everything is in sync."), "ok");
+  } catch (e) {
+    $("dp-list").innerHTML = `<p class="hint dp-empty">${esc(String(e))}</p>`;
+  } finally { deployBusy(false); }
+}
+
+function renderDeployList() {
+  const rows = (side) => deploy.changes.filter((c) => [side, "both"].includes(DEPLOY_STATES[c.state][1])).map((c) => {
+    // Only plain local or server changes are ticked; deletions and conflicts need a deliberate choice.
+    const checked = ["added", "modified", "server_added", "server_modified"].includes(c.state);
+    return `<label class="dp-item" data-state="${esc(c.state)}"><input type="checkbox" data-side="${side}" data-path="${esc(c.path)}"${checked ? " checked" : ""}>
+      <span class="dp-path">${esc(c.path)}</span><span class="dp-state">${esc(t(DEPLOY_STATES[c.state][0]))}</span><span class="num">${bytes(c.size)}</span></label>`;
+  }).join("");
+  const publish = rows("publish");
+  const download = rows("download");
+  $("dp-list").innerHTML = !deploy.changes.length
+    ? `<p class="dp-empty">${icon("refresh")} ${esc(t("Everything is in sync."))}</p>`
+    : (publish ? `<h3>${esc(t("Changed here · to publish"))}</h3>${publish}` : "")
+      + (download ? `<h3>${esc(t("Changed on the server · to download"))}</h3>${download}` : "");
+  updateDeployButtons();
+}
+
+function deployChecked(side) {
+  return [...document.querySelectorAll(`#dp-list input[data-side="${side}"]:checked`)].map((x) => x.dataset.path);
+}
+
+function updateDeployButtons() {
+  const up = deployChecked("publish").length;
+  const down = deployChecked("download").length;
+  $("dp-publish").querySelector("span").textContent = t("Publish ({count})", { count: up });
+  $("dp-download").querySelector("span").textContent = t("Download ({count})", { count: down });
+  $("dp-publish").disabled = !up;
+  $("dp-download").disabled = !down;
+}
+
+// A file changed on both sides can go one way only.
+$("dp-list").addEventListener("change", (event) => {
+  const box = event.target;
+  if (box.checked) {
+    const other = box.dataset.side === "publish" ? "download" : "publish";
+    document.querySelectorAll(`#dp-list input[data-side="${other}"]`).forEach((x) => { if (x.dataset.path === box.dataset.path) x.checked = false; });
+  }
+  updateDeployButtons();
+});
+
+async function deployRun(command, side) {
+  const paths = deployChecked(side);
+  deployBusy(true);
+  try { await run(null, command, { name: deploy.name, paths }); } catch { /* message shown */ }
+  deployBusy(false);
+  const note = $("message").textContent;
+  await refreshDeploy();
+  say(note, "ok");
+}
+$("dp-publish").addEventListener("click", () => deployRun("deploy_publish", "publish"));
+$("dp-download").addEventListener("click", () => deployRun("deploy_download", "download"));
+$("dp-refresh").addEventListener("click", () => refreshDeploy());
+$("dp-settings").addEventListener("click", () => deployView("form"));
+$("dp-forget").addEventListener("click", async (event) => {
+  const el = event.currentTarget;
+  if (el.dataset.confirm !== "1") { el.dataset.confirm = "1"; el.textContent = t("Are you sure? Remove"); return; }
+  el.dataset.confirm = "";
+  el.textContent = t("Remove the connection");
+  await run(el, "deploy_forget", { name: deploy.name });
+  $("deploy-dialog").close();
+  refreshOverview();
+});
+listen("deploy-progress", (e) => {
+  const { pct, text } = e.payload;
+  if (pct === null || pct === undefined) $("dp-bar").removeAttribute("value"); else $("dp-bar").value = pct;
+  $("dp-step").textContent = text;
+});
+// No closing with Esc during a transfer.
+$("deploy-dialog").addEventListener("cancel", (e) => { if (!$("dp-progress").hidden) e.preventDefault(); });
 
 // ---------- Port doctor ----------
 
@@ -834,9 +1014,44 @@ $("tab-apps").addEventListener("click", () => refreshApps().catch(reportError));
 
 $("tab-components").addEventListener("click", () => refreshComponents().catch((e) => say(String(e), "error")));
 
-$("update-btn").addEventListener("click", (event) => {
-  run(event.currentTarget, "install_update", {}, t("Downloading and verifying the update…")).catch(() => {});
+// ---------- Update ----------
+
+const UPDATE_STEPS = ["download", "verify", "stop", "install"];
+
+function showUpdateStep(stage, pct, text) {
+  const dialog = $("update-dialog");
+  const index = UPDATE_STEPS.indexOf(stage);
+  dialog.querySelectorAll("[data-step]").forEach((li, i) => {
+    li.dataset.state = i < index ? "done" : i === index ? "active" : "";
+  });
+  // Download fills the bar to 85%; the quick steps after it take the rest.
+  const value = stage === "download" ? Math.round((pct ?? 0) * 0.85) : [85, 92, 100][index - 1];
+  const bar = dialog.querySelector(".update-bar");
+  bar.dataset.indeterminate = stage === "download" && pct == null;
+  bar.setAttribute("aria-valuenow", value);
+  $("update-fill").style.width = `${value}%`;
+  $("update-pct").textContent = stage === "download" && pct == null ? "" : `${value}%`;
+  if (text) $("update-text").textContent = text;
+}
+
+$("update-btn").addEventListener("click", async (event) => {
+  const dialog = $("update-dialog");
+  dialog.dataset.failed = "false";
+  $("update-close").hidden = true;
+  $("update-title").textContent = t("Updating Locarust to v{version}", { version: overview.update.version });
+  showUpdateStep("download", 0, t("Connecting to GitHub…"));
+  dialog.showModal();
+  try {
+    await run(event.currentTarget, "install_update", {});
+  } catch (e) {
+    dialog.dataset.failed = "true";
+    $("update-text").textContent = String(e);
+    $("update-close").hidden = false;
+  }
 });
+// The dialog cannot be dismissed with Esc while the update runs.
+$("update-dialog").addEventListener("cancel", (e) => { if ($("update-close").hidden) e.preventDefault(); });
+listen("update-progress", (e) => showUpdateStep(e.payload.stage, e.payload.pct, e.payload.text));
 
 // Tabs: click and arrow keys.
 const tabs = [...document.querySelectorAll('[role="tab"]')];

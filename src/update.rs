@@ -88,19 +88,12 @@ pub(crate) fn sha256_of(file: &Path) -> Result<String, String> {
         .ok_or_else(|| t!("Could not compute SHA-256."))
 }
 
-/// Downloads the setup file and verifies its digest.
-pub fn download(release: &Release) -> Result<PathBuf, String> {
+/// Downloads the setup file with progress reports and verifies its digest.
+pub fn download(release: &Release, progress: crate::cache::Progress) -> Result<PathBuf, String> {
     let file = std::env::temp_dir().join(&release.asset_name);
     let _ = std::fs::remove_file(&file);
-    let out = curl()
-        .arg("--output")
-        .arg(&file)
-        .arg(&release.asset_url)
-        .output()
-        .map_err(|e| format!("curl: {e}"))?;
-    if !out.status.success() {
-        return Err(t!("Download failed: {error}", error = String::from_utf8_lossy(&out.stderr).trim()));
-    }
+    crate::cache::download(&release.asset_url, &file, &format!("Locarust {}", release.version), progress)?;
+    progress(Some(100), t!("Verifying the download…"));
     if sha256_of(&file)? != release.sha256 {
         let _ = std::fs::remove_file(&file);
         return Err(t!("The downloaded file's checksum does not match; it was deleted and not installed."));
@@ -127,7 +120,7 @@ mod tests {
     #[ignore]
     fn latest_release_downloads_and_verifies() {
         let release = check_newer_than("0.0.0").unwrap().expect("no release");
-        let file = download(&release).unwrap();
+        let file = download(&release, &|_, _| {}).unwrap();
         assert!(file.metadata().unwrap().len() > 1_000_000);
         std::fs::remove_file(file).unwrap();
     }

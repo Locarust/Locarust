@@ -11,6 +11,7 @@
 - [Components and PHP extensions](Components-and-PHP-extensions)
 - [Databases](Databases)
 - [Backups](Backups)
+- [Publishing to a server](Publishing)
 - [Local HTTPS](Local-HTTPS)
 - [Command line](Command-line)
 - [Settings](Settings)
@@ -29,6 +30,7 @@
 - [Projeler](Projeler)
 - [Uygulamalar](Uygulamalar)
 - [Yapılandırma](Yapılandırma)
+- [Sunucuya yayınlama](Sunucuya-Yayınlama)
 - [Sorun giderme](Sorun-Giderme)
 - [SSS](SSS)
 

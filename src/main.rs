@@ -6,6 +6,7 @@ mod apps;
 mod backup;
 mod cache;
 mod catalog;
+mod deploy;
 mod core;
 mod mysql;
 mod quickapp;
@@ -252,6 +253,7 @@ async fn overview(app: AppHandle) -> Res<Value> {
                     "size": dir_size(&dir),
                     "hosts": host_registered(name),
                     "customConf": site_override(home, name, &s.web).is_file(),
+                    "server": deploy::load(home, name).map(|c| format!("{}://{}{}", c.remote.protocol, c.remote.host, c.remote.path)),
                 })
             })
             .collect();
@@ -582,6 +584,86 @@ fn open_tool(state: tauri::State<'_, AppState>, tool: String, name: Option<Strin
     }
     let settings = state.lock().settings.clone();
     services::open_tool(&state.home, &settings, &tool, name.as_deref())
+}
+
+// ---------- publishing over FTP / FTPS / SFTP ----------
+
+fn deploy_progress(app: &AppHandle) -> impl Fn(Option<u64>, String) + use<> {
+    let app = app.clone();
+    move |pct, text| {
+        let _ = app.emit("deploy-progress", json!({ "pct": pct, "text": text }));
+    }
+}
+
+fn checked_remote(mut remote: deploy::Remote) -> Res<deploy::Remote> {
+    if remote.port == 0 {
+        remote.port = if remote.protocol == "sftp" { 22 } else { 21 };
+    }
+    remote.host = remote.host.trim().to_string();
+    remote.path = format!("/{}", remote.path.trim().trim_matches('/'));
+    deploy::validate(&remote)?;
+    Ok(remote)
+}
+
+#[tauri::command]
+fn deploy_info(state: tauri::State<'_, AppState>, name: String) -> Value {
+    match deploy::load(&state.home, &name) {
+        Some(c) => json!({ "remote": c.remote, "hasPassword": deploy::has_secret(&state.home, &name), "synced": c.files.len() }),
+        None => Value::Null,
+    }
+}
+
+#[tauri::command]
+async fn deploy_save(app: AppHandle, name: String, remote: deploy::Remote, password: Option<String>) -> Res<String> {
+    let remote = checked_remote(remote)?;
+    exclusive(&app, move |state| deploy::configure(&state.home, &name, remote, password.as_deref())).await
+}
+
+#[tauri::command]
+fn deploy_forget(state: tauri::State<'_, AppState>, name: String) -> Res<String> {
+    if !valid_name(&name) {
+        return Err(t!("Invalid project name."));
+    }
+    deploy::forget(&state.home, &name);
+    Ok(t!("The server connection was removed."))
+}
+
+#[tauri::command]
+async fn deploy_status(app: AppHandle, name: String) -> Res<Vec<Value>> {
+    let progress = deploy_progress(&app);
+    exclusive(&app, move |state| deploy::status(&state.home, &name, &progress)).await
+}
+
+#[tauri::command]
+async fn deploy_publish(app: AppHandle, name: String, paths: Vec<String>) -> Res<String> {
+    let progress = deploy_progress(&app);
+    exclusive(&app, move |state| deploy::publish(&state.home, &name, &paths, &progress)).await
+}
+
+#[tauri::command]
+async fn deploy_download(app: AppHandle, name: String, paths: Vec<String>) -> Res<String> {
+    let progress = deploy_progress(&app);
+    let result = exclusive(&app, move |state| deploy::download(&state.home, &name, &paths, &progress)).await;
+    changed(&app);
+    result
+}
+
+/// A new project downloaded from a server.
+#[tauri::command]
+async fn deploy_clone(app: AppHandle, name: String, remote: deploy::Remote, password: String) -> Res<String> {
+    let remote = checked_remote(remote)?;
+    let progress = deploy_progress(&app);
+    let emitter = app.clone();
+    let result = exclusive(&app, move |state| {
+        let msg = deploy::clone(&state.home, &name, remote, &password, &progress)?;
+        if let Err(e) = sync_hosts(&state.home) {
+            alert(&emitter, e);
+        }
+        Ok(msg)
+    })
+    .await;
+    changed(&app);
+    result
 }
 
 // ---------- port doctor ----------
@@ -1090,6 +1172,7 @@ async fn delete_project(app: AppHandle, name: String, with_db: bool) -> Res<Stri
         let db = state.db();
         let backup = backup::backup_project(&state.home, &name, db.as_ref())?;
         std::fs::remove_dir_all(&dir).map_err(|e| t!("Could not delete {path}: {error}", path = dir.display(), error = e))?;
+        deploy::forget(&state.home, &name);
         if let (true, Some(db)) = (with_db, &db) {
             let database = mysql::db_name(&name);
             if db.databases()?.contains(&database) {
@@ -1267,9 +1350,24 @@ async fn check_update(app: AppHandle) -> Res<Option<String>> {
 #[tauri::command]
 async fn install_update(app: AppHandle) -> Res<()> {
     let release = app.state::<AppState>().lock().update.clone().ok_or_else(|| t!("There is no update to install."))?;
-    let setup = exclusive(&app, move |_| update::download(&release)).await?;
+    // The window shows each step: download (with percent), verify, stop the services, install.
+    let report = |app: &AppHandle, stage: &str, pct: Option<u64>, text: String| {
+        let _ = app.emit("update-progress", json!({ "stage": stage, "pct": pct, "text": text }));
+    };
+    let emitter = app.clone();
+    let setup = exclusive(&app, move |_| {
+        update::download(&release, &|pct, text| {
+            let stage = if text == t!("Verifying the download…") { "verify" } else { "download" };
+            report(&emitter, stage, pct, text);
+        })
+    })
+    .await?;
+    report(&app, "stop", None, t!("Stopping the services safely…"));
     stop(app.clone()).await?;
+    report(&app, "install", None, t!("Installing; Locarust reopens by itself in a moment."));
     update::install(&setup)?;
+    // Lets the window draw the last step before the setup closes it.
+    let _ = tauri::async_runtime::spawn_blocking(|| std::thread::sleep(Duration::from_millis(1500))).await;
     app.exit(0);
     Ok(())
 }
@@ -1451,7 +1549,8 @@ fn main() {
             refresh_catalog, set_service, save_profile, apply_profile, delete_profile, open_tool, set_path, save_settings, set_project_php, set_logon,
             quick_app, templates, template_versions, backup_project, backup_databases, restore, fix_hosts, open, check_update, install_update,
             languages, translations, set_language, conf, set_conf, delete_project, clear_cache, apps, new_password, install_app, save_credentials,
-            port_doctor, logs, log_tail, save_cron
+            port_doctor, logs, log_tail, save_cron,
+            deploy_info, deploy_save, deploy_forget, deploy_status, deploy_publish, deploy_download, deploy_clone
         ])
         .on_window_event(|window, event| {
             // The close button hides to the tray; quitting is in the tray menu.

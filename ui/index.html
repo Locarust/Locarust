@@ -21,6 +21,8 @@
     <symbol id="i-copy" viewBox="0 0 16 16"><rect x="5.25" y="5.25" width="8.5" height="8.5" rx="1"/><path d="M10.75 5.25v-2a1 1 0 0 0-1-1h-6.5a1 1 0 0 0-1 1v6.5a1 1 0 0 0 1 1h2"/></symbol>
     <symbol id="i-refresh" viewBox="0 0 16 16"><path d="M13.25 3v3.25H10"/><path d="M12.9 6.2a5.25 5.25 0 1 0 .3 3.9"/></symbol>
     <symbol id="i-terminal" viewBox="0 0 16 16"><rect x="1.75" y="2.75" width="12.5" height="10.5" rx="1"/><path d="m4.5 6.25 2 1.75-2 1.75"/><path d="M8.25 10.25h3"/></symbol>
+    <symbol id="i-upload" viewBox="0 0 16 16"><path d="M8 10.5V2.75"/><path d="m4.75 6 3.25-3.25L11.25 6"/><path d="M2.75 10.5v1.75a1 1 0 0 0 1 1h8.5a1 1 0 0 0 1-1V10.5"/></symbol>
+    <symbol id="i-download" viewBox="0 0 16 16"><path d="M8 2.75v7.75"/><path d="m4.75 7.25 3.25 3.25 3.25-3.25"/><path d="M2.75 10.5v1.75a1 1 0 0 0 1 1h8.5a1 1 0 0 0 1-1V10.5"/></symbol>
     <symbol id="i-code" viewBox="0 0 16 16"><path d="m5.5 4.5-3.5 3.5 3.5 3.5"/><path d="m10.5 4.5 3.5 3.5-3.5 3.5"/></symbol>
   </defs>
 </svg>
@@ -64,7 +66,10 @@
     <div class="col-projects">
       <div class="section-head">
         <h2>Projects <span id="project-count" class="count"></span></h2>
-        <button id="new-project" class="btn" type="button"><svg class="icon"><use href="#i-plus"/></svg>New project</button>
+        <span class="row">
+          <button class="btn btn-quiet" type="button" data-deploy-clone><svg class="icon"><use href="#i-download"/></svg>From a server</button>
+          <button id="new-project" class="btn" type="button"><svg class="icon"><use href="#i-plus"/></svg>New project</button>
+        </span>
       </div>
       <form id="new-form" class="new-form" hidden>
         <label class="field-select">
@@ -356,6 +361,78 @@
     <button class="btn" type="button" id="app-save">Save as .txt</button>
     <button class="btn btn-primary" type="submit">Close</button>
   </form>
+</dialog>
+
+<dialog id="update-dialog" class="lang-dialog update-dialog" aria-labelledby="update-title">
+  <div class="update-head">
+    <div class="update-mark" aria-hidden="true"><img src="logo.png" alt="" width="34" height="32"></div>
+    <div>
+      <h2 id="update-title"></h2>
+      <p class="hint">Please keep Locarust open; it closes and reopens by itself.</p>
+    </div>
+  </div>
+  <div class="update-bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-labelledby="update-title"><span id="update-fill"></span></div>
+  <div class="update-meta"><span id="update-text" aria-live="polite"></span><strong id="update-pct"></strong></div>
+  <ol class="update-steps" id="update-steps">
+    <li data-step="download">Download</li>
+    <li data-step="verify">Verify (SHA-256)</li>
+    <li data-step="stop">Stop the services safely</li>
+    <li data-step="install">Install and restart</li>
+  </ol>
+  <form method="dialog" class="dialog-actions" id="update-close" hidden><button class="btn" type="submit">Close</button></form>
+</dialog>
+
+<dialog id="deploy-dialog" class="lang-dialog deploy-dialog" aria-labelledby="deploy-title">
+  <div class="section-head">
+    <h2 id="deploy-title"></h2>
+    <form method="dialog"><button class="icon-btn" type="submit" aria-label="Close" title="Close">✕</button></form>
+  </div>
+
+  <form id="deploy-form" class="deploy-form">
+    <label data-clone-only><span>Project name</span><span class="field-inline"><input id="dp-name" pattern="[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?" spellcheck="false" autocomplete="off"><span class="suffix">.slw</span></span></label>
+    <label><span>Protocol</span><select id="dp-protocol">
+      <option value="sftp">SFTP (SSH)</option>
+      <option value="ftps">FTPS (FTP over TLS)</option>
+      <option value="ftp">FTP (not encrypted)</option>
+    </select></label>
+    <div class="dp-row">
+      <label class="grow"><span>Server</span><input id="dp-host" required spellcheck="false" autocomplete="off" placeholder="ftp.example.com"></label>
+      <label class="dp-port"><span>Port</span><input id="dp-port" type="number" min="1" max="65535"></label>
+    </div>
+    <div class="dp-row">
+      <label class="grow"><span>User</span><input id="dp-user" required spellcheck="false" autocomplete="off"></label>
+      <label class="grow"><span>Password</span><input id="dp-pass" type="password" autocomplete="new-password"></label>
+    </div>
+    <label><span>Server folder</span><input id="dp-path" required spellcheck="false" value="/public_html"></label>
+    <label data-proto="sftp"><span>Private key file (optional)</span><input id="dp-key" spellcheck="false" placeholder="C:\Users\me\.ssh\id_rsa"></label>
+    <label class="check" data-proto="ftps"><input id="dp-insecure" type="checkbox"> Accept a certificate issued for another name (common on shared hosting)</label>
+    <p class="hint" id="dp-ftp-warning" data-proto="ftp">Plain FTP sends the password and files unencrypted. Use FTPS or SFTP when the host offers them.</p>
+    <p class="hint">The password is stored encrypted for your Windows user. Files listed in .locarustignore (.env, wp-config.php…) are never sent.</p>
+    <div class="row">
+      <button class="btn btn-primary" type="submit" id="dp-submit"></button>
+      <button class="btn btn-quiet" type="button" id="dp-forget" hidden>Remove the connection</button>
+    </div>
+  </form>
+
+  <div id="deploy-changes" class="deploy-changes" hidden>
+    <div class="row dp-toolbar">
+      <span id="dp-server" class="hint"></span>
+      <span class="row">
+        <button class="btn btn-quiet" type="button" id="dp-settings">Connection</button>
+        <button class="btn" type="button" id="dp-refresh"><svg class="icon"><use href="#i-refresh"/></svg>Check for changes</button>
+      </span>
+    </div>
+    <div id="dp-list" class="dp-list"></div>
+    <div class="row dp-actions">
+      <button class="btn btn-primary" type="button" id="dp-publish" disabled><svg class="icon"><use href="#i-upload"/></svg><span></span></button>
+      <button class="btn" type="button" id="dp-download" disabled><svg class="icon"><use href="#i-download"/></svg><span></span></button>
+    </div>
+  </div>
+
+  <div class="new-progress" id="dp-progress" hidden>
+    <progress id="dp-bar" max="100"></progress>
+    <span id="dp-step"></span>
+  </div>
 </dialog>
 
 <dialog id="lang-dialog" class="lang-dialog" aria-labelledby="lang-title">
