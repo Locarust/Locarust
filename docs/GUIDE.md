@@ -97,7 +97,7 @@ Each `etc\php\<version>.ini` starts from that PHP's `php.ini-development`, sets 
 ## Projects and addresses
 
 - Every valid folder in `www` is a project. Names: lowercase letters, digits and hyphens (`my-shop`), up to 63 characters.
-- Address: `http://<project>.slw` (plus the port when it is not 80, e.g. `http://blog.slw:8080`). Subdomains work too: `*.blog.slw`.
+- Address: `http://<project>.slw` (plus the port when it is not 80, e.g. `http://blog.slw:8080`). Subdomains work too: `*.blog.slw`. Settings → Project addresses switches the suffix to `.test` or `.local`; the hosts file and certificates follow.
 - `http://localhost` lists the `www` folder and its contents, like XAMPP/WAMP; `http://localhost/<project>/` runs PHP there (with the default PHP version). Unknown `.slw` names answer 404.
 - Document root: the project's `public` folder (Laravel, Symfony), `web` (Drupal) or `webroot` (CakePHP) when it contains `index.php`, otherwise the project folder itself.
 - The hosts file is edited only through a single Windows admin prompt, only on lines tagged `# locarust`; a backup is kept as `hosts.locarust.bak` next to it.
@@ -144,11 +144,21 @@ All services listen on `127.0.0.1` only. If a port is taken (Laragon, XAMPP, IIS
 
 ## Command line
 
-Settings → Command line adds `bin\shims` to the **user** PATH once: `php`, `composer`, `mysql`, `mysqldump`, `psql`, `pg_dump`, `redis-cli`, `node`, `npm`, `npx`, `python`, `go`… always point to the versions selected in Locarust. “Open terminal” starts a window in `www` with the shims first on PATH.
+Settings → Command line adds `bin\shims` to the **user** PATH once: `php`, `composer`, `mysql`, `mysqldump`, `psql`, `pg_dump`, `redis-cli`, `node`, `npm`, `npx`, `python`, `go`… always point to the versions selected in Locarust. “Open terminal” starts a window in `www` with the shims first on PATH. Each project row also opens a terminal, Git Bash or VS Code in that project's folder, where `php` and `composer` are that project's PHP version (shims in `bin\shims-php\<version>`). The shims also work in Git Bash.
 
 ## Local HTTPS
 
-Settings → Local HTTPS creates a local certificate authority (`etc\ssl\ca.crt`) and a certificate per project; Windows asks once to trust it (user store, no admin rights). Projects then also open at `https://<project>.slw`. Firefox: set `security.enterprise_roots.enabled` to true in `about:config`.
+Settings → Local HTTPS creates a local certificate authority (`etc\ssl\ca.crt`) and a certificate per project; Windows asks once to trust it (user store, no admin rights). Projects then also open at `https://<project>.slw`. Firefox is set to trust the Windows store too (`security.enterprise_roots.enabled` in each profile's `user.js`); restart Firefox once.
+
+## Ports and the port doctor
+
+Settings → Port doctor lists every port Locarust needs, the program holding it (name and PID) and a free alternative; “Use the suggested ports” saves them. When a start fails on a busy port, the message already names the program.
+
+## Logs and scheduled tasks
+
+- The Logs tab shows the end of any file in `logs\` and follows it live (filter box, follow checkbox).
+- Settings → Scheduled tasks runs a command in a project folder every N minutes while the services are on, with that project's PHP (e.g. `php artisan schedule:run` every minute). Output goes to `logs\cron.log`. Stored in `locarust.json` (`cron`).
+- Components shows patch releases of installed versions (PHP 8.4.27 → 8.4.28, never a new minor line); Locarust checks the catalog every hour and tells you once.
 
 ## Backups
 

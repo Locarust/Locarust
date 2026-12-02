@@ -2,7 +2,7 @@
 //! The CA is trusted once in the Windows user store (no admin rights needed);
 //! after that every new project opens over https without another prompt.
 
-use crate::core::{hidden, io, write, TLD};
+use crate::core::{hidden, io, tld, write};
 use rcgen::{
     date_time_ymd, BasicConstraints, CertificateParams, DistinguishedName, DnType, ExtendedKeyUsagePurpose,
     IsCa, Issuer, KeyPair, KeyUsagePurpose, SerialNumber,
@@ -17,10 +17,11 @@ pub fn ssl_dir(home: &Path) -> PathBuf {
     home.join("etc/ssl")
 }
 
-/// Certificate and key files: (crt, key).
+/// Certificate and key files: (crt, key). Named by domain, so a new suffix gets new certificates.
 pub fn site_files(home: &Path, name: &str) -> (PathBuf, PathBuf) {
     let dir = ssl_dir(home).join("sites");
-    (dir.join(format!("{name}.crt")), dir.join(format!("{name}.key")))
+    let domain = if name == "localhost" { name.to_string() } else { format!("{name}.{}", tld()) };
+    (dir.join(format!("{domain}.crt")), dir.join(format!("{domain}.key")))
 }
 
 fn serial() -> SerialNumber {
@@ -67,14 +68,11 @@ fn ensure_site(home: &Path, name: &str, ca_key: &KeyPair) -> Result<(), String> 
     if crt.is_file() && key.is_file() {
         return Ok(());
     }
-    let names = if name == "localhost" {
-        vec!["localhost".to_string()]
-    } else {
-        vec![format!("{name}.{TLD}"), format!("*.{name}.{TLD}")]
-    };
+    let domain = if name == "localhost" { name.to_string() } else { format!("{name}.{}", tld()) };
+    let names = if name == "localhost" { vec![domain.clone()] } else { vec![domain.clone(), format!("*.{domain}")] };
     let mut params = CertificateParams::new(names).map_err(|e| e.to_string())?;
     let mut dn = DistinguishedName::new();
-    dn.push(DnType::CommonName, if name == "localhost" { "localhost".to_string() } else { format!("{name}.{TLD}") });
+    dn.push(DnType::CommonName, domain);
     params.distinguished_name = dn;
     params.key_usages = vec![KeyUsagePurpose::DigitalSignature, KeyUsagePurpose::KeyEncipherment];
     params.extended_key_usages = vec![ExtendedKeyUsagePurpose::ServerAuth];
@@ -115,10 +113,34 @@ pub fn trust_ca(home: &Path) -> Result<(), String> {
         .status()
         .map_err(|e| format!("certutil: {e}"))?;
     if status.success() && ca_trusted() {
+        firefox_use_windows_roots();
         Ok(())
     } else {
         Err(t!("The certificate could not be trusted (the confirmation may have been declined)."))
     }
+}
+
+const FIREFOX_PREF: &str = r#"user_pref("security.enterprise_roots.enabled", true);"#;
+
+/// Firefox keeps its own certificate list; this preference makes it also trust the Windows
+/// store, where our CA is. Added to user.js of each profile (read when Firefox starts).
+pub fn firefox_use_windows_roots() -> usize {
+    let Some(appdata) = std::env::var_os("APPDATA") else { return 0 };
+    let profiles = std::path::PathBuf::from(appdata).join(r"Mozilla\Firefox\Profiles");
+    let mut done = 0;
+    for dir in fs::read_dir(profiles).into_iter().flatten().flatten().map(|e| e.path()).filter(|p| p.is_dir()) {
+        let file = dir.join("user.js");
+        let old = fs::read_to_string(&file).unwrap_or_default();
+        if old.contains("security.enterprise_roots.enabled") {
+            done += 1;
+            continue;
+        }
+        let sep = if old.is_empty() || old.ends_with('\n') { "" } else { "\n" };
+        if fs::write(&file, format!("{old}{sep}// Locarust: trust the local HTTPS certificate from Windows\n{FIREFOX_PREF}\n")).is_ok() {
+            done += 1;
+        }
+    }
+    done
 }
 
 #[cfg(test)]

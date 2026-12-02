@@ -12,8 +12,8 @@ Evet, farklı portlarla: Ayarlar → Portlar (ör. web 8080, MySQL 3307, PHP 191
 **Laragon/XAMPP projelerimi taşıyabilir miyim?**
 Proje klasörlerini `C:\Locarust\www` içine kopyalayın; her biri `ad.slw` olur. Veritabanlarını eski araçtan dışa aktarın (`mysqldump`) ve `mysql -u root ad < ad.sql` ile içe aktarın.
 
-**Neden `.test` değil de `.slw`?**
-`.slw` gerçek alan adlarıyla ya da başka araçların hosts kayıtlarıyla çakışmaz. `http://localhost/<proje>/` de çalışır.
+**`.slw` yerine `.test` kullanabilir miyim?**
+Evet: Ayarlar → Proje adresleri → `.slw`, `.test` ya da `.local`. Varsayılan `.slw`'dir çünkü başka araçların hosts kayıtlarıyla çakışmaz. `http://localhost/<proje>/` de çalışır.
 
 **Yönetici yetkisi gerekir mi?**
 Hayır. Windows yalnızca hosts dosyasını düzenlerken ve bir kez yerel HTTPS sertifikasına güvenirken onay ister.

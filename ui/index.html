@@ -20,6 +20,8 @@
     <symbol id="i-mail" viewBox="0 0 16 16"><rect x="1.75" y="3.25" width="12.5" height="9.5" rx="1"/><path d="m2.25 4 5.75 4.5L13.75 4"/></symbol>
     <symbol id="i-copy" viewBox="0 0 16 16"><rect x="5.25" y="5.25" width="8.5" height="8.5" rx="1"/><path d="M10.75 5.25v-2a1 1 0 0 0-1-1h-6.5a1 1 0 0 0-1 1v6.5a1 1 0 0 0 1 1h2"/></symbol>
     <symbol id="i-refresh" viewBox="0 0 16 16"><path d="M13.25 3v3.25H10"/><path d="M12.9 6.2a5.25 5.25 0 1 0 .3 3.9"/></symbol>
+    <symbol id="i-terminal" viewBox="0 0 16 16"><rect x="1.75" y="2.75" width="12.5" height="10.5" rx="1"/><path d="m4.5 6.25 2 1.75-2 1.75"/><path d="M8.25 10.25h3"/></symbol>
+    <symbol id="i-code" viewBox="0 0 16 16"><path d="m5.5 4.5-3.5 3.5 3.5 3.5"/><path d="m10.5 4.5 3.5 3.5-3.5 3.5"/></symbol>
   </defs>
 </svg>
 
@@ -40,6 +42,7 @@
   <button role="tab" id="tab-apps" aria-controls="view-apps" aria-selected="false" tabindex="-1">Apps</button>
   <button role="tab" id="tab-config" aria-controls="view-config" aria-selected="false" tabindex="-1">Configuration</button>
   <button role="tab" id="tab-backups" aria-controls="view-backups" aria-selected="false" tabindex="-1">Backups</button>
+  <button role="tab" id="tab-logs" aria-controls="view-logs" aria-selected="false" tabindex="-1">Logs</button>
   <button role="tab" id="tab-components" aria-controls="view-components" aria-selected="false" tabindex="-1">Components</button>
   <button role="tab" id="tab-settings" aria-controls="view-settings" aria-selected="false" tabindex="-1">Settings</button>
 </nav>
@@ -180,12 +183,27 @@
     <ul id="backups" class="backup-list"></ul>
   </section>
 
+  <section id="view-logs" class="view" role="tabpanel" aria-labelledby="tab-logs" hidden>
+    <div class="section-head">
+      <h2>Logs</h2>
+      <div class="row">
+        <select id="log-file" aria-label="Log file"></select>
+        <input id="log-filter" type="search" placeholder="Filter lines" aria-label="Filter lines" spellcheck="false">
+        <label class="check"><input id="log-follow" type="checkbox" checked> Follow</label>
+        <button class="btn btn-quiet" type="button" data-open="logs"><svg class="icon"><use href="#i-folder"/></svg>Open folder</button>
+      </div>
+    </div>
+    <pre id="log-text" class="log-text" tabindex="0" aria-live="off"></pre>
+    <p class="hint">Updated every two seconds while this tab is open. The last 256 KB of the file is shown.</p>
+  </section>
+
   <section id="view-components" class="view" role="tabpanel" aria-labelledby="tab-components" hidden>
     <div class="section-head">
       <h2>Components</h2>
       <button class="btn btn-quiet" type="button" data-action="refresh-catalog"><svg class="icon"><use href="#i-refresh"/></svg>Refresh catalog</button>
     </div>
     <p class="lead">The most stable version of each component is marked as the default. Every download comes from the official source and is verified with its SHA-256 checksum.</p>
+    <div id="comp-updates" class="inline-warning comp-updates" hidden></div>
     <div id="components" class="components"></div>
   </section>
 
@@ -221,6 +239,11 @@
         </div>
       </fieldset>
       <fieldset>
+        <legend>Project addresses</legend>
+        <label class="field-select"><span>Domain suffix</span><select name="tld" aria-label="Domain suffix"></select></label>
+        <p class="hint">Projects open at name.suffix. Changing it updates the hosts file (Windows asks once) and the certificates.</p>
+      </fieldset>
+      <fieldset>
         <legend>Startup</legend>
         <label class="check"><input name="autostart" type="checkbox"> Start the services when Locarust opens</label>
         <label class="check"><input id="s-logon" type="checkbox"> Start Locarust in the tray when Windows starts</label>
@@ -232,9 +255,29 @@
     </form>
 
     <div class="settings-block">
+      <h2>Port doctor</h2>
+      <p class="hint">Shows which program holds each port Locarust needs and finds free ones (useful next to Laragon, XAMPP, IIS or Skype).</p>
+      <div class="row"><button class="btn" type="button" data-action="port-doctor">Check ports</button>
+        <button class="btn btn-primary" type="button" data-action="port-fix" hidden>Use the suggested ports</button></div>
+      <ul id="port-list" class="port-list"></ul>
+    </div>
+
+    <div class="settings-block">
+      <h2>Scheduled tasks</h2>
+      <p class="hint">Commands that run in a project folder every few minutes while the services are on, with that project's PHP. Output goes to cron.log (Logs tab).</p>
+      <ul id="cron-list" class="profile-list"></ul>
+      <form id="cron-form" class="row cron-form">
+        <select id="cron-project" aria-label="Project" required></select>
+        <label class="cron-every"><span>every</span><input id="cron-every" type="number" min="1" max="1440" value="1" required aria-label="Minutes"><span>min</span></label>
+        <input id="cron-command" maxlength="500" placeholder="php artisan schedule:run" required spellcheck="false" aria-label="Command">
+        <button class="btn" type="submit">Add</button>
+      </form>
+    </div>
+
+    <div class="settings-block">
       <h2>Local HTTPS (SSL)</h2>
       <label class="check"><input id="s-ssl" type="checkbox"> Also serve projects over https:// (nginx and Apache)</label>
-      <p class="hint" id="ssl-hint">Locarust creates a local certificate authority and gives every project its own certificate. Windows asks for confirmation once. For Firefox, security.enterprise_roots.enabled must be on in about:config.</p>
+      <p class="hint" id="ssl-hint">Locarust creates a local certificate authority and gives every project its own certificate. Windows asks for confirmation once. Firefox is set to trust it too (restart Firefox once).</p>
       <div class="row"><button class="btn" type="button" id="trust-ca" hidden>Trust the certificate</button></div>
     </div>
 
@@ -242,7 +285,9 @@
       <h2>Command line</h2>
       <label class="check"><input id="s-path" type="checkbox"> Use php, composer, node, npm, python, go, mysql and psql in every terminal (user PATH)</label>
       <p class="hint">Shortcuts to the selected versions are added to PATH once; switching versions does not require signing out.</p>
-      <div class="row"><button class="btn" type="button" data-action="terminal">Open terminal</button></div>
+      <div class="row"><button class="btn" type="button" data-tool="cmd"><svg class="icon"><use href="#i-terminal"/></svg>Open terminal</button>
+        <button class="btn btn-quiet" type="button" data-tool="bash" hidden><svg class="icon"><use href="#i-terminal"/></svg>Git Bash</button>
+        <button class="btn btn-quiet" type="button" data-tool="code" hidden><svg class="icon"><use href="#i-code"/></svg>VS Code</button></div>
     </div>
 
     <div class="settings-block">

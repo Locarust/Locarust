@@ -1,6 +1,6 @@
 # Sorun giderme
 
-Önce günlüklere bakın: **Ayarlar → Klasörler → Günlükler** (`C:\Locarust\logs`).
+Önce günlüklere bakın: **Günlükler** sekmesi her dosyanın sonunu canlı gösterir (`C:\Locarust\logs`).
 
 | Günlük | Yazan |
 |---|---|
@@ -13,7 +13,7 @@
 
 ## "Port başka bir program tarafından kullanılıyor"
 
-O portta başka bir web sunucusu ya da veritabanı çalışıyor: Laragon, XAMPP, WAMP, IIS, Skype, başka bir Locarust. Ya onu durdurun ya da **Ayarlar → Portlar**'dan Locarust'a başka portlar verin (ör. web 8080, MySQL 3307, PHP 19100) ve Kaydet'e basın.
+O portta başka bir web sunucusu ya da veritabanı çalışıyor: Laragon, XAMPP, WAMP, IIS, Skype, başka bir Locarust. Hata mesajı programın adını ve PID'sini söyler. **Ayarlar → Port doktoru → Portları denetle** her portu kimin tuttuğunu gösterir; **Önerilen portları kullan** boş portları tek tıkla kaydeder.
 
 ## Bir servis sürekli çöküyor
 

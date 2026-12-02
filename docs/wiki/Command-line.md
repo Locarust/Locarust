@@ -8,7 +8,13 @@
 
 Switching a version in Components only rewrites the shims — no sign-out, no PATH change.
 
-**Open terminal** starts a command window in `www` with the shims first on PATH, even without the checkbox.
+**Open terminal** starts a command window in `www` with the shims first on PATH, even without the checkbox; **Git Bash** and **VS Code** appear next to it when installed.
+
+## Per project
+
+Every project row has a terminal button (and VS Code when installed); the project settings panel adds Git Bash. They open in the project folder, and there `php` and `composer` are **that project's PHP version** — handy when one project runs PHP 7.4 and the rest 8.5.
+
+The shims also work in Git Bash (each tool has an extensionless sh script next to the `.cmd`).
 
 ## Examples
 

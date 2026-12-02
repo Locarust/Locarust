@@ -1,6 +1,6 @@
 # Troubleshooting
 
-Start with the logs: **Settings → Folders → Logs** (`C:\Locarust\logs`).
+Start with the logs: the **Logs** tab shows the end of every file live (`C:\Locarust\logs`).
 
 | Log | Written by |
 |---|---|
@@ -13,9 +13,9 @@ Start with the logs: **Settings → Folders → Logs** (`C:\Locarust\logs`).
 
 ## Port is used by another program
 
-*"Port 80 is used by another program (Laragon/XAMPP may be running)."*
+*"Port 80 is used by httpd.exe (PID 5880). Settings → Port doctor finds free ports in one click."*
 
-Another web server or database already listens there: Laragon, XAMPP, WAMP, IIS, Skype, another Locarust. Either stop it, or give Locarust other ports in **Settings → Ports** (e.g. web 8080, MySQL 3307, PHP 19100) and press Save.
+Another web server or database already listens there: Laragon, XAMPP, WAMP, IIS, Skype, another Locarust. Either stop it, or open **Settings → Port doctor → Check ports**: it shows who holds each port, and **Use the suggested ports** saves free ones in one click.
 
 ## A service keeps crashing
 

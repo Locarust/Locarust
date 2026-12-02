@@ -94,23 +94,81 @@ pub fn processes_under(dir: &Path) -> Vec<(u32, PathBuf)> {
         let mut more = Process32FirstW(snap, &mut entry) != 0;
         while more {
             let pid = entry.th32ProcessID;
-            let process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
-            if !process.is_null() {
-                let mut buf = [0u16; 1024];
-                let mut len = buf.len() as u32;
-                if QueryFullProcessImageNameW(process, PROCESS_NAME_WIN32, buf.as_mut_ptr(), &mut len) != 0 {
-                    let path = PathBuf::from(OsString::from_wide(&buf[..len as usize]));
-                    if path.to_string_lossy().to_lowercase().starts_with(&prefix) {
-                        found.push((pid, path));
-                    }
+            if let Some(path) = exe_path(pid) {
+                if path.to_string_lossy().to_lowercase().starts_with(&prefix) {
+                    found.push((pid, path));
                 }
-                CloseHandle(process);
             }
             more = Process32NextW(snap, &mut entry) != 0;
         }
         CloseHandle(snap);
     }
     found
+}
+
+/// The exe of a running process; None when it is gone or protected (System, services of other users).
+pub fn exe_path(pid: u32) -> Option<PathBuf> {
+    unsafe {
+        let process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
+        if process.is_null() {
+            return None;
+        }
+        let mut buf = [0u16; 1024];
+        let mut len = buf.len() as u32;
+        let ok = QueryFullProcessImageNameW(process, PROCESS_NAME_WIN32, buf.as_mut_ptr(), &mut len) != 0;
+        CloseHandle(process);
+        ok.then(|| PathBuf::from(OsString::from_wide(&buf[..len as usize])))
+    }
+}
+
+/// The PID listening on a local TCP port (IPv4 or IPv6), from the system's connection table.
+pub fn port_owner(port: u16) -> Option<u32> {
+    use windows_sys::Win32::NetworkManagement::IpHelper::{
+        GetExtendedTcpTable, MIB_TCP6TABLE_OWNER_PID, MIB_TCPTABLE_OWNER_PID, TCP_TABLE_OWNER_PID_LISTENER,
+    };
+    const AF_INET: u32 = 2;
+    const AF_INET6: u32 = 23;
+    for family in [AF_INET, AF_INET6] {
+        let mut size = 0u32;
+        unsafe { GetExtendedTcpTable(std::ptr::null_mut(), &mut size, 0, family, TCP_TABLE_OWNER_PID_LISTENER, 0) };
+        // u32 elements keep the table aligned; a little headroom in case it grew meanwhile.
+        let mut buf = vec![0u32; size as usize / 4 + 256];
+        size = (buf.len() * 4) as u32;
+        if unsafe { GetExtendedTcpTable(buf.as_mut_ptr().cast(), &mut size, 0, family, TCP_TABLE_OWNER_PID_LISTENER, 0) } != 0 {
+            continue;
+        }
+        // Ports are stored in network byte order in the low 16 bits.
+        let local = |p: u32| u16::from_be(p as u16);
+        let pid = unsafe {
+            if family == AF_INET {
+                let t = &*(buf.as_ptr() as *const MIB_TCPTABLE_OWNER_PID);
+                std::slice::from_raw_parts(t.table.as_ptr(), t.dwNumEntries as usize)
+                    .iter()
+                    .find(|r| local(r.dwLocalPort) == port)
+                    .map(|r| r.dwOwningPid)
+            } else {
+                let t = &*(buf.as_ptr() as *const MIB_TCP6TABLE_OWNER_PID);
+                std::slice::from_raw_parts(t.table.as_ptr(), t.dwNumEntries as usize)
+                    .iter()
+                    .find(|r| local(r.dwLocalPort) == port)
+                    .map(|r| r.dwOwningPid)
+            }
+        };
+        if pid.is_some() {
+            return pid;
+        }
+    }
+    None
+}
+
+/// "httpd.exe (PID 5880)" for the program listening on the port.
+pub fn port_user(port: u16) -> Option<(u32, String)> {
+    let pid = port_owner(port)?;
+    let name = match pid {
+        4 => "System (http.sys: IIS or a Windows service)".to_string(),
+        _ => exe_path(pid).and_then(|p| p.file_name().map(|n| n.to_string_lossy().into_owned())).unwrap_or_else(|| "?".into()),
+    };
+    Some((pid, name))
 }
 
 /// The process's working set in bytes; 0 when unreadable.
@@ -188,4 +246,16 @@ pub fn set_user_env(name: &str, value: &str, kind: u32) -> Result<(), String> {
 
 fn to_wide(s: &str) -> Vec<u16> {
     s.encode_utf16().chain([0]).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn port_owner_finds_this_process() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        assert_eq!(super::port_owner(port), Some(std::process::id()));
+        drop(listener);
+        assert_eq!(super::port_owner(port), None);
+    }
 }

@@ -12,8 +12,8 @@ Yes, on different ports: Settings → Ports (e.g. web 8080, MySQL 3307, PHP 1910
 **Can I move my Laragon/XAMPP projects?**
 Copy the project folders into `C:\Locarust\www`; each becomes `name.slw`. Export the databases from the old tool (`mysqldump`) and import them with `mysql -u root name < name.sql`.
 
-**Why `.slw` and not `.test`?**
-`.slw` cannot clash with real domains or other tools' entries in the hosts file. `http://localhost/<project>/` also works.
+**Can I use `.test` instead of `.slw`?**
+Yes: Settings → Project addresses → `.slw`, `.test` or `.local`. `.slw` is the default because it cannot clash with other tools' hosts entries. `http://localhost/<project>/` also works.
 
 **Does it need administrator rights?**
 No. Windows asks for approval only to edit the hosts file and once to trust the local HTTPS certificate.

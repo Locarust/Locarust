@@ -427,3 +427,20 @@ legend { padding: 0; margin-bottom: 8px; font-size: 13px; font-weight: 650; }
 .conf-extra textarea { width: 100%; font: 12.5px/1.5 ui-monospace, "Cascadia Mono", Consolas, monospace; padding: 8px; border: 1px solid var(--line-strong); border-radius: var(--radius); background: var(--plate); color: var(--text); resize: vertical; user-select: text; }
 .conf-extra textarea:focus-visible { outline: none; border-color: var(--focus); box-shadow: 0 0 0 1px var(--focus); }
 @media (max-width: 720px) { .conf-field { grid-template-columns: 1fr 120px; } .conf-field .hint { grid-column: 1 / -1; } }
+
+/* Logs */
+.log-text { height: calc(100vh - 290px); min-height: 240px; margin: 12px 0 8px; padding: 10px 12px; overflow: auto; border: 1px solid var(--line); border-radius: var(--radius); background: var(--plate); font: 12px/1.5 ui-monospace, Consolas, monospace; white-space: pre-wrap; word-break: break-all; }
+#log-filter { width: 180px; }
+
+/* Port doctor */
+.port-list { margin-top: 10px; }
+.port-list li { display: grid; grid-template-columns: 160px 70px 1fr; gap: 12px; padding: 5px 0; border-bottom: 1px solid var(--line); }
+.port-list li[data-status="busy"] { color: #a23b1c; }
+.port-list li[data-status="ours"] { color: var(--muted); }
+
+/* Scheduled tasks and component updates */
+.cron-form { margin-top: 10px; }
+.cron-every { display: inline-flex; align-items: center; gap: 6px; }
+.cron-every input { width: 70px; }
+#cron-command { flex: 1; min-width: 220px; }
+.comp-updates { margin: 0 0 12px; }

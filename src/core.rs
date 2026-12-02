@@ -10,7 +10,24 @@ use std::time::{Duration, Instant};
 use crate::mysql::{self, Db};
 use crate::win::Job;
 
-pub const TLD: &str = "slw";
+/// Domain suffixes a user can pick; projects open at <name>.<suffix>.
+pub const TLDS: &[&str] = &["slw", "test", "local"];
+static TLD_INDEX: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+/// The domain suffix in use (set from Settings when they are loaded or saved).
+pub fn tld() -> &'static str {
+    TLDS[TLD_INDEX.load(std::sync::atomic::Ordering::Relaxed)]
+}
+
+pub fn set_tld(suffix: &str) {
+    let index = TLDS.iter().position(|t| *t == suffix).unwrap_or(0);
+    TLD_INDEX.store(index, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// "blog.slw": a project label plus one of our suffixes.
+pub fn valid_domain(domain: &str) -> bool {
+    domain.split_once('.').is_some_and(|(name, suffix)| valid_name(name) && TLDS.contains(&suffix))
+}
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 // The pools start at the php_port setting (9100 by default, clear of Laragon/XAMPP on 9000).
 // On Windows php-cgi serves one request at a time; several run so an app calling itself cannot deadlock.
@@ -149,6 +166,25 @@ pub const CONF_FIELDS: &[(&str, &str, &str)] = &[
     ("apache", "LimitRequestBody", "0"),
 ];
 
+/// A command run every `every` minutes in a project folder while the services are on
+/// (e.g. Laravel's "php artisan schedule:run" every minute).
+#[derive(Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct CronJob {
+    pub project: String,
+    pub every: u32,
+    pub command: String,
+}
+
+impl CronJob {
+    pub fn valid(&self) -> bool {
+        valid_name(&self.project)
+            && (1..=1440).contains(&self.every)
+            && !self.command.trim().is_empty()
+            && self.command.len() <= 500
+            && !self.command.contains(['\r', '\n'])
+    }
+}
+
 /// A value that goes into a config line: no quotes, comment or line break characters.
 pub fn valid_conf_value(v: &str) -> bool {
     !v.is_empty() && v.len() <= 64 && v.bytes().all(|b| b.is_ascii_alphanumeric() || b"._:/+-".contains(&b))
@@ -186,6 +222,10 @@ pub struct Settings {
     pub https_port: u16,
     /// First FastCGI port of the PHP pools.
     pub php_port: u16,
+    /// Domain suffix: one of TLDS.
+    pub tld: String,
+    /// Scheduled commands run while the services are on.
+    pub cron: Vec<CronJob>,
     /// PHP extension choices (differences from the default list): extension -> on.
     pub php_ext: BTreeMap<String, bool>,
     /// Projects that run a PHP version other than the default: project -> version folder.
@@ -307,6 +347,13 @@ impl Settings {
             .unwrap_or_default();
         s.profiles = serde_json::from_value(json["profiles"].clone()).unwrap_or_default();
         s.conf = serde_json::from_value(json["conf"].clone()).unwrap_or_default();
+        s.tld = json["tld"].as_str().filter(|t| TLDS.contains(t)).unwrap_or(TLDS[0]).to_string();
+        set_tld(&s.tld);
+        s.cron = serde_json::from_value::<Vec<CronJob>>(json["cron"].clone())
+            .unwrap_or_default()
+            .into_iter()
+            .filter(CronJob::valid)
+            .collect();
         s
     }
 
@@ -328,6 +375,8 @@ impl Settings {
         map.insert("projects".into(), projects.into());
         map.insert("profiles".into(), serde_json::to_value(&self.profiles).unwrap_or_default());
         map.insert("conf".into(), serde_json::to_value(&self.conf).unwrap_or_default());
+        map.insert("tld".into(), self.tld.clone().into());
+        map.insert("cron".into(), serde_json::to_value(&self.cron).unwrap_or_default());
         map.into()
     }
 
@@ -377,11 +426,12 @@ impl Settings {
     }
 
     pub fn url(&self, project: &str) -> String {
+        let tld = tld();
         match (self.ssl, self.port, self.https_port) {
-            (true, _, 443) => format!("https://{project}.{TLD}/"),
-            (true, _, p) => format!("https://{project}.{TLD}:{p}/"),
-            (false, 80, _) => format!("http://{project}.{TLD}/"),
-            (false, p, _) => format!("http://{project}.{TLD}:{p}/"),
+            (true, _, 443) => format!("https://{project}.{tld}/"),
+            (true, _, p) => format!("https://{project}.{tld}:{p}/"),
+            (false, 80, _) => format!("http://{project}.{tld}/"),
+            (false, p, _) => format!("http://{project}.{tld}:{p}/"),
         }
     }
 
@@ -528,7 +578,7 @@ pub fn create_php_project(home: &Path, name: &str, settings: &Settings, with_db:
     }
     write(
         &dir.join("public").join("index.php"),
-        &format!("<?php\n\necho '<h1>{name}.{TLD} is working</h1>';\necho '<p>PHP ' . PHP_VERSION . '</p>';\n"),
+        &format!("<?php\n\necho '<h1>{name}.{} is working</h1>';\necho '<p>PHP ' . PHP_VERSION . '</p>';\n", tld()),
     )?;
     write_project_info(home, name, settings, with_db)
 }
@@ -586,21 +636,21 @@ pub fn has_host(content: &str, domain: &str) -> bool {
 
 pub fn host_registered(name: &str) -> bool {
     fs::read(hosts_path())
-        .map(|b| has_host(&String::from_utf8_lossy(&b), &format!("{name}.{TLD}")))
+        .map(|b| has_host(&String::from_utf8_lossy(&b), &format!("{name}.{}", tld())))
         .unwrap_or(false)
 }
 
-fn host_line(name: &str) -> String {
-    format!("127.0.0.1 {name}.{TLD} # locarust")
+fn host_line(domain: &str) -> String {
+    format!("127.0.0.1 {domain} # locarust")
 }
 
-/// Project names of the (tagged) entries we added to hosts.
+/// Domains of the (tagged) entries we added to hosts, whatever suffix they were made with.
 pub fn tagged_hosts() -> Vec<String> {
     let content = fs::read(hosts_path()).unwrap_or_default();
     String::from_utf8_lossy(&content)
         .lines()
-        .filter_map(|l| l.trim().strip_prefix("127.0.0.1 ")?.strip_suffix(&format!(".{TLD} # locarust")).map(String::from))
-        .filter(|n| valid_name(n))
+        .filter_map(|l| l.trim().strip_prefix("127.0.0.1 ")?.strip_suffix(" # locarust").map(String::from))
+        .filter(|d| valid_domain(d))
         .collect()
 }
 
@@ -608,7 +658,7 @@ pub fn tagged_hosts() -> Vec<String> {
 /// tagged line. Every other line and the file's encoding are kept byte for byte.
 /// hosts.locarust.bak is written before the first change.
 pub fn edit_hosts(path: &Path, add: &[String], remove: &[String]) -> Result<(), String> {
-    if add.iter().chain(remove).any(|n| !valid_name(n)) {
+    if add.iter().chain(remove).any(|d| !valid_domain(d)) {
         return Err(t!("Invalid project name."));
     }
     let old = io(fs::read(path), path)?;
@@ -625,12 +675,12 @@ pub fn edit_hosts(path: &Path, add: &[String], remove: &[String]) -> Result<(), 
         }
     }
     let text = String::from_utf8_lossy(&new).into_owned();
-    for name in add {
-        if !has_host(&text, &format!("{name}.{TLD}")) {
+    for domain in add {
+        if !has_host(&text, domain) {
             if !new.is_empty() && !new.ends_with(b"\n") {
                 new.extend_from_slice(b"\r\n");
             }
-            new.extend_from_slice(format!("{}\r\n", host_line(name)).as_bytes());
+            new.extend_from_slice(format!("{}\r\n", host_line(domain)).as_bytes());
         }
     }
     if new == old {
@@ -643,9 +693,10 @@ pub fn edit_hosts(path: &Path, add: &[String], remove: &[String]) -> Result<(), 
 /// Ok(false): nothing to do.
 pub fn sync_hosts(home: &Path) -> Result<bool, String> {
     let projects = projects(home);
+    let wanted: Vec<String> = projects.iter().map(|p| format!("{p}.{}", tld())).collect();
     let tagged = tagged_hosts();
-    let add: Vec<String> = projects.iter().filter(|p| !host_registered(p)).cloned().collect();
-    let remove: Vec<String> = tagged.into_iter().filter(|t| !projects.contains(t)).collect();
+    let add: Vec<String> = projects.iter().filter(|p| !host_registered(p)).map(|p| format!("{p}.{}", tld())).collect();
+    let remove: Vec<String> = tagged.into_iter().filter(|t| !wanted.contains(t)).collect();
     if add.is_empty() && remove.is_empty() {
         return Ok(false);
     }
@@ -662,7 +713,7 @@ pub fn sync_hosts(home: &Path) -> Result<bool, String> {
     hidden(Command::new("powershell").args(["-NoProfile", "-Command", &script]))
         .status()
         .map_err(|e| e.to_string())?;
-    let done = add.iter().all(|n| host_registered(n)) && tagged_hosts().iter().all(|t| !remove.contains(t));
+    let done = projects.iter().all(|n| host_registered(n)) && tagged_hosts().iter().all(|t| !remove.contains(t));
     if done {
         Ok(true)
     } else {
@@ -741,6 +792,7 @@ pub fn nginx_site(home: &Path, settings: &Settings, name: &str) -> String {
     let root = slash(&docroot(&home.join("www").join(name)));
     let pool = settings.pool_of(home, name);
     let port = settings.port;
+    let tld = tld();
     let ssl = if settings.ssl {
         let (crt, key) = crate::ssl::site_files(home, name);
         format!(
@@ -756,7 +808,7 @@ pub fn nginx_site(home: &Path, settings: &Settings, name: &str) -> String {
         r#"
     server {{
         listen 127.0.0.1:{port};
-{ssl}        server_name {name}.{TLD} *.{name}.{TLD};
+{ssl}        server_name {name}.{tld} *.{name}.{tld};
         root "{root}";
         index index.php index.html;
 
@@ -1161,7 +1213,11 @@ impl Stack {
             ports.push(settings.https_port);
         }
         if let Some(port) = ports.into_iter().find(|p| port_busy(*p)) {
-            return Err(t!("Port {port} is used by another program (Laragon/XAMPP may be running).", port = port));
+            return Err(match crate::win::port_user(port) {
+                Some((pid, program)) => t!("Port {port} is used by {program} (PID {pid}). Settings → Port doctor finds free ports in one click.",
+                    port = port, program = program, pid = pid),
+                None => t!("Port {port} is used by another program (Laragon/XAMPP may be running).", port = port),
+            });
         }
         write_web_conf(home, settings)?;
         let mut php_inis = Vec::new();
@@ -1359,6 +1415,7 @@ impl Drop for Stack {
 #[cfg(test)]
 mod tests {
     use super::*;
+    const TLD: &str = "slw";
     use std::io::{Read, Write};
 
     #[test]
@@ -1381,7 +1438,7 @@ mod tests {
         let path = dir.join("hosts");
         let original = b"# comment \xfe\r\n127.0.0.1 old.test\r\n# 127.0.0.1 blog.slw";
         fs::write(&path, original).unwrap();
-        let blog = vec!["blog".to_string()];
+        let blog = vec!["blog.slw".to_string()];
         edit_hosts(&path, &blog, &[]).unwrap();
         edit_hosts(&path, &blog, &[]).unwrap();
         let new = fs::read(&path).unwrap();

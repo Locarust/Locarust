@@ -296,6 +296,7 @@ fn unpack(home: &Path, file: &Path, root: &str, dest: &Path, progress: Progress)
 #[cfg(test)]
 mod tests {
     use super::*;
+    const TLD: &str = "slw";
 
     #[test]
     fn embedded_list_is_complete() {

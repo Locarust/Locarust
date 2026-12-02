@@ -15,7 +15,7 @@ If you declined the prompt, press **Trust the certificate**.
 
 ## Firefox
 
-Firefox uses its own certificate store. Open `about:config` and set `security.enterprise_roots.enabled` to `true`, then restart Firefox.
+Firefox uses its own certificate store. Locarust sets `security.enterprise_roots.enabled` in each Firefox profile's `user.js`, so Firefox trusts the Windows store as well. Restart Firefox once. (If it still warns, open `about:config` and check that the setting is `true`.)
 
 ## Notes
 

@@ -137,6 +137,8 @@ function renderProjects(list) {
     <td><div class="p-actions">
       <button class="icon-btn" type="button" data-site="${esc(p.name)}" title="${esc(t("Open in browser"))}" aria-label="${esc(`${t("Open in browser")}: ${p.name}`)}">${icon("external")}</button>
       <button class="icon-btn" type="button" data-folder="${esc(p.name)}" title="${esc(t("Open folder"))}" aria-label="${esc(`${t("Open folder")}: ${p.name}`)}">${icon("folder")}</button>
+      <button class="icon-btn" type="button" data-tool="cmd" data-project="${esc(p.name)}" title="${esc(t("Terminal (with this project's PHP)"))}" aria-label="${esc(`${t("Terminal (with this project's PHP)")}: ${p.name}`)}">${icon("terminal")}</button>
+      ${overview.tools?.code ? `<button class="icon-btn" type="button" data-tool="code" data-project="${esc(p.name)}" title="${esc(t("Open in VS Code"))}" aria-label="${esc(`${t("Open in VS Code")}: ${p.name}`)}">${icon("code")}</button>` : ""}
       <button class="icon-btn" type="button" data-backup="${esc(p.name)}" title="${esc(t("Back up (files + database)"))}" aria-label="${esc(`${t("Back up (files + database)")}: ${p.name}`)}">${icon("archive")}</button>
       <button class="icon-btn" type="button" data-settings="${esc(p.name)}" aria-expanded="false" title="${esc(t("Project settings"))}" aria-label="${esc(`${t("Project settings")}: ${p.name}`)}">${icon("settings")}</button>
     </div></td>
@@ -161,6 +163,12 @@ function toggleProjectSettings(button, name) {
     <form class="panel-line"><span class="panel-title">PHP</span><select name="php" aria-label="${esc(t("PHP version"))}">${phpOptions(p.phpFolder)}</select>
       <button class="btn btn-primary" type="submit">${esc(t("Apply"))}</button>
       <span class="hint">${esc(t("Only {name} runs on this version.", { name }))}</span></form>
+    <div class="panel-line"><span class="panel-title">${esc(t("Open in"))}</span>
+      <button class="btn" type="button" data-tool="cmd" data-project="${esc(name)}">${icon("terminal")}<span>${esc(t("Terminal"))}</span></button>
+      ${overview.tools.bash ? `<button class="btn" type="button" data-tool="bash" data-project="${esc(name)}">${icon("terminal")}<span>Git Bash</span></button>` : ""}
+      ${overview.tools.code ? `<button class="btn" type="button" data-tool="code" data-project="${esc(name)}">${icon("code")}<span>VS Code</span></button>` : ""}
+      <span class="hint">${esc(t("php and composer use this project's PHP version there."))}</span>
+    </div>
     <div class="panel-line" data-db-line><span class="panel-title">${esc(t("Database"))}</span><span class="hint">${esc(t("Loading…"))}</span></div>
     <div class="panel-line"><span class="panel-title">${esc(t("{server} config", { server: web }))}</span>
       <button class="btn" type="button" data-site-conf="${esc(name)}">${esc(t("Edit in Notepad"))}</button>
@@ -244,6 +252,10 @@ async function refreshOverview() {
   $("r-backups").textContent = bytes(overview.disk.backups);
   $("hosts-warning").hidden = !(overview.staleHosts || overview.projects.some((p) => !p.hosts));
   $("version").textContent = `v${overview.version}`;
+  document.querySelectorAll(".suffix").forEach((el) => { el.textContent = `.${overview.tld}`; });
+  document.querySelector('[data-tool="bash"]:not([data-project])').hidden = !overview.tools.bash;
+  document.querySelector('[data-tool="code"]:not([data-project])').hidden = !overview.tools.code;
+  renderCron();
   if ($("new-form").hidden) {
     $("new-php").innerHTML = phpOptions(overview.settings.php);
     updateNewForm();
@@ -256,6 +268,7 @@ async function refreshOverview() {
     for (const radio of form.web) radio.checked = radio.value === s.web;
     for (const key of "port db_port pg_port redis_port memcached_port mail_port smtp_port https_port php_port".split(" ")) form[key].value = s[key];
     form.autostart.checked = s.autostart;
+    form.tld.innerHTML = overview.tlds.map((x) => `<option value="${esc(x)}"${x === overview.tld ? " selected" : ""}>.${esc(x)}</option>`).join("");
   }
   $("s-logon").checked = overview.runAtLogon;
   $("s-path").checked = overview.onPath;
@@ -284,7 +297,8 @@ document.addEventListener("click", async (event) => {
   if (el.tagName === "A") event.preventDefault();
   const d = el.dataset;
   try {
-    if (d.site) await invoke("open", { target: "site", name: d.site });
+    if (d.tool) await invoke("open_tool", { tool: d.tool, name: d.project || null });
+    else if (d.site) await invoke("open", { target: "site", name: d.site });
     else if (d.folder) await invoke("open", { target: "folder", name: d.folder });
     else if (d.open) await invoke("open", { target: d.open });
     else if (d.svc) {
@@ -300,7 +314,16 @@ document.addEventListener("click", async (event) => {
     else if (d.use !== undefined) { await run(el, "set_service", { service: d.id, version: d.use }); say(d.use ? t("{name} selected.", { name: d.use }) : t("Switched off."), "ok"); refreshComponents(); }
     else if (d.remove) { await run(el, "remove_component", { id: d.id, folder: d.remove }, t("Removing {name}…", { name: d.remove })); refreshComponents(); }
     else if (d.action === "refresh-catalog") { await run(el, "refresh_catalog", {}, t("Downloading the catalog…")); refreshComponents(); }
-    else if (d.action === "terminal") await invoke("open_terminal");
+    else if (d.action === "port-doctor") await portDoctor(el);
+    else if (d.action === "port-fix") await fixPorts(el);
+    else if (d.cronDelete) { await saveCron(overview.cron.filter((_, i) => i !== Number(d.cronDelete))); }
+    else if (d.update) {
+      await run(el, "install_component", { id: d.id, folder: d.update }, t("Downloading and verifying {name}…", { name: d.update }));
+      if (d.old && overview.settings[d.id] === d.old) await run(null, "set_service", { service: d.id, version: d.update });
+      say(t("{name} installed.", { name: d.update }), "ok");
+      refreshComponents();
+      refreshOverview();
+    }
     else if (d.profileApply) { await run(el, "apply_profile", { name: d.profileApply }); refreshOverview(); }
     else if (d.profileDelete) { await run(el, "delete_profile", { name: d.profileDelete }); say(t("Profile deleted."), "ok"); refreshOverview(); }
     else if (d.siteConf) await run(el, "edit_site_conf", { name: d.siteConf });
@@ -425,11 +448,13 @@ $("new-form").addEventListener("submit", async (event) => {
 $("settings").addEventListener("submit", async (event) => {
   event.preventDefault();
   const f = event.target.elements;
-  const settings = { web: f.web.value, autostart: f.autostart.checked };
+  const settings = { web: f.web.value, autostart: f.autostart.checked, tld: f.tld.value };
+  const newSuffix = f.tld.value !== overview.tld;
   for (const key of "port db_port pg_port redis_port memcached_port mail_port smtp_port https_port php_port".split(" ")) settings[key] = Number(f[key].value);
   try {
     const restart = await run(event.submitter, "save_settings", { settings });
     say(t("Settings saved."), "ok");
+    if (newSuffix && overview.projects.length) await run(null, "fix_hosts", {}, t("Waiting for administrator approval…")).catch(() => {});
     if (restart) {
       await run(null, "restart", {}, t("Restarting with the new settings…"));
       say(t("The services run with the new settings."), "ok");
@@ -481,6 +506,99 @@ $("s-lang").addEventListener("change", async (event) => {
   } catch (e) { say(String(e), "error"); }
 });
 
+// ---------- Port doctor ----------
+
+const PORT_NAMES = {
+  port: "Web", https_port: "HTTPS", php_port: "PHP (FastCGI)", db_port: "MySQL / MariaDB", pg_port: "PostgreSQL",
+  redis_port: "Redis", memcached_port: "Memcached", mail_port: "Mailpit web UI", smtp_port: "Mailpit SMTP",
+};
+let portRows = [];
+
+async function portDoctor(button) {
+  portRows = await run(button, "port_doctor", {}, t("Checking ports…"));
+  $("port-list").innerHTML = portRows.map((r) => {
+    const state = r.status === "free" ? t("free")
+      : r.status === "ours" ? t("in use by Locarust")
+      : t("used by {program} (PID {pid})", { program: r.program, pid: r.pid });
+    const fix = r.suggestion ? ` → <strong>${esc(r.suggestion)}</strong>` : "";
+    return `<li data-status="${esc(r.status)}"><span>${esc(t(PORT_NAMES[r.key]))}</span><span class="num">${esc(r.port)}</span><span>${esc(state)}${fix}</span></li>`;
+  }).join("");
+  const busy = portRows.filter((r) => r.suggestion);
+  document.querySelector('[data-action="port-fix"]').hidden = !busy.length;
+  say(busy.length ? t("{count} ports are taken by other programs.", { count: busy.length }) : t("No other program uses the ports Locarust needs."), busy.length ? "error" : "ok");
+}
+
+async function fixPorts(button) {
+  const settings = {};
+  for (const r of portRows) if (r.suggestion) settings[r.key] = r.suggestion;
+  const restart = await run(button, "save_settings", { settings });
+  if (restart) await run(null, "restart", {}, t("Restarting with the new settings…"));
+  say(t("Free ports saved."), "ok");
+  await refreshOverview();
+  await portDoctor(null);
+}
+
+// ---------- Scheduled tasks ----------
+
+function renderCron() {
+  $("cron-project").innerHTML = overview.projects.map((p) => `<option value="${esc(p.name)}">${esc(p.name)}</option>`).join("");
+  $("cron-list").innerHTML = overview.cron.length
+    ? overview.cron.map((j, i) => `<li><span><strong>${esc(j.project)}</strong> · ${esc(t("every {n} min", { n: j.every }))} · <code>${esc(j.command)}</code></span>
+        <button class="btn btn-quiet" type="button" data-cron-delete="${i}">${esc(t("Delete"))}</button></li>`).join("")
+    : `<li class="hint">${esc(t("No scheduled tasks."))}</li>`;
+}
+
+async function saveCron(jobs) {
+  await run(null, "save_cron", { jobs });
+  await refreshOverview();
+}
+
+$("cron-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const job = { project: $("cron-project").value, every: Number($("cron-every").value), command: $("cron-command").value.trim() };
+  try {
+    await saveCron([...overview.cron, job]);
+    $("cron-command").value = "";
+    say(t("Scheduled task added."), "ok");
+  } catch { /* message shown */ }
+});
+
+// ---------- Logs ----------
+
+let logTimer = null;
+
+async function refreshLogs() {
+  const list = await invoke("logs");
+  const select = $("log-file");
+  const current = select.value;
+  select.innerHTML = list.map((l) => `<option value="${esc(l.name)}">${esc(l.name)} · ${bytes(l.size)}</option>`).join("");
+  if (list.some((l) => l.name === current)) select.value = current;
+  await showLog();
+}
+
+async function showLog() {
+  const name = $("log-file").value;
+  const box = $("log-text");
+  if (!name) { box.textContent = t("No log files yet. They appear once the services have run."); return; }
+  const text = await invoke("log_tail", { name });
+  const filter = $("log-filter").value.trim().toLowerCase();
+  const shown = filter ? text.split("\n").filter((l) => l.toLowerCase().includes(filter)).join("\n") : text;
+  if (box.textContent !== shown) {
+    box.textContent = shown;
+    if ($("log-follow").checked) box.scrollTop = box.scrollHeight;
+  }
+}
+
+function watchLogs() {
+  clearInterval(logTimer);
+  if ($("view-logs").hidden || document.hidden) return;
+  logTimer = setInterval(() => showLog().catch(() => {}), 2000);
+}
+
+$("log-file").addEventListener("change", () => showLog().catch(reportError));
+$("log-filter").addEventListener("input", () => showLog().catch(reportError));
+document.addEventListener("visibilitychange", watchLogs);
+
 // ---------- Components ----------
 
 const GROUPS = [["web", "Web server"], ["php", "PHP"], ["database", "Database"], ["cache", "Cache"], ["mail", "Mail"], ["runtime", "Runtimes"]];
@@ -489,6 +607,10 @@ void [t("Web server"), t("Database"), t("Cache"), t("Mail"), t("Runtimes")];
 
 async function refreshComponents() {
   const catalog = await invoke("components");
+  const band = $("comp-updates");
+  band.hidden = !catalog.updates.length;
+  band.innerHTML = `<span>${esc(t("Patch releases are available:"))}</span><span class="row">${catalog.updates.map((u) =>
+    `<button class="btn" type="button" data-id="${esc(u.id)}" data-update="${esc(u.newFolder)}" data-old="${esc(u.folder)}">${esc(u.name)} ${esc(u.from)} → ${esc(u.to)}</button>`).join("")}</span>`;
   $("components").innerHTML = GROUPS.map(([kind, title]) => {
     const comps = catalog.components.filter((c) => c.kind === kind);
     if (!comps.length) return "";
@@ -627,7 +749,7 @@ async function openAppForm(id) {
   for (const el of form.querySelectorAll("[data-admin]")) el.hidden = !a.admin;
   $("app-title").value = a.name;
   $("app-user").value = "admin";
-  $("app-email").value = `admin@${name}.slw`;
+  $("app-email").value = `admin@${name}.${overview.tld}`;
   $("app-pass").value = await invoke("new_password");
   form.hidden = false;
   document.querySelector("main").scrollTo({ top: 0 });
@@ -655,7 +777,7 @@ $("app-save").addEventListener("click", (event) => {
 
 $("app-newpass").addEventListener("click", async () => { $("app-pass").value = await invoke("new_password"); });
 $("app-cancel").addEventListener("click", () => { $("app-form").hidden = true; });
-$("app-name").addEventListener("input", () => { $("app-email").value = `admin@${$("app-name").value}.slw`; });
+$("app-name").addEventListener("input", () => { $("app-email").value = `admin@${$("app-name").value}.${overview.tld}`; });
 
 listen("progress", (e) => {
   const { pct, text } = e.payload;
@@ -726,6 +848,8 @@ function selectTab(tab) {
     $(x.getAttribute("aria-controls")).hidden = !on;
   }
   tab.focus();
+  if (tab.id === "tab-logs") refreshLogs().catch(reportError);
+  watchLogs();
 }
 tabs.forEach((tab, i) => {
   tab.addEventListener("click", () => selectTab(tab));

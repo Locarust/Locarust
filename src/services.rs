@@ -45,11 +45,12 @@ const APACHE_MODULES: &[&str] = &[
 
 /// A project's generated Apache virtual hosts (http, plus https when on).
 pub fn apache_site(home: &Path, settings: &Settings, name: &str) -> String {
+    let tld = crate::core::tld();
     let root = slash(&docroot(&home.join("www").join(name)));
     let pool = settings.pool_of(home, name);
     let body = format!(
-        r#"    ServerName {name}.{TLD}
-    ServerAlias *.{name}.{TLD}
+        r#"    ServerName {name}.{tld}
+    ServerAlias *.{name}.{tld}
     DocumentRoot "{root}"
     <Directory "{root}">
         Options FollowSymLinks
@@ -374,14 +375,7 @@ pub fn write_shims(home: &Path, settings: &Settings) -> Result<(), String> {
         }
     };
     if !settings.php.is_empty() {
-        let php = bin(home, "php", &settings.php).join("php.exe");
-        let ini = home.join("etc/php").join(format!("{}.ini", settings.php));
-        let with_ini = if ini.is_file() { format!("-c \"{}\" ", ini.display()) } else { String::new() };
-        exe("php", php.clone(), with_ini.clone());
-        let phar = home.join("bin/composer/composer.phar");
-        if phar.is_file() {
-            exe("composer", php, format!("{with_ini}\"{}\" ", phar.display()));
-        }
+        write_php_shims(home, &dir, &settings.php)?;
     }
     if !settings.mysql.is_empty() {
         let b = bin(home, "mysql", &settings.mysql).join("bin");
@@ -417,9 +411,54 @@ pub fn write_shims(home: &Path, settings: &Settings) -> Result<(), String> {
         exe("gofmt", b.join("gofmt.exe"), String::new());
     }
     for (name, body) in shims.into_iter().chain(calls) {
-        write(&dir.join(format!("{name}.cmd")), &body)?;
+        write_shim(&dir, &name, &body)?;
     }
     Ok(())
+}
+
+/// name.cmd for cmd/PowerShell plus an extensionless sh script for Git Bash, from the .cmd body
+/// `@"C:\target.exe" args %*` or `@call "C:\target.cmd" %*`.
+fn write_shim(dir: &Path, name: &str, body: &str) -> Result<(), String> {
+    write(&dir.join(format!("{name}.cmd")), body)?;
+    let line = body.trim_start_matches('@').trim_start_matches("call ").trim_end().trim_end_matches("%*").trim_end();
+    // npm.cmd has an sh sibling "npm" in Node's folder; everything else is an exe.
+    let line = line.replacen(".cmd\"", "\"", 1).replace('\\', "/");
+    write(&dir.join(name), &format!("#!/bin/sh\nexec {line} \"$@\"\n"))
+}
+
+/// php and composer shims for one PHP version folder.
+fn write_php_shims(home: &Path, dir: &Path, folder: &str) -> Result<(), String> {
+    let php = bin(home, "php", folder).join("php.exe");
+    if !php.is_file() {
+        return Ok(());
+    }
+    let ini = home.join("etc/php").join(format!("{folder}.ini"));
+    let with_ini = if ini.is_file() { format!("-c \"{}\" ", ini.display()) } else { String::new() };
+    write_shim(dir, "php", &format!("@\"{}\" {with_ini}%*\r\n", php.display()))?;
+    let phar = home.join("bin/composer/composer.phar");
+    if phar.is_file() {
+        write_shim(dir, "composer", &format!("@\"{}\" {with_ini}\"{}\" %*\r\n", php.display(), phar.display()))?;
+    }
+    Ok(())
+}
+
+/// PATH for a project's tools: its own PHP version first (when it differs from the default),
+/// then the shims, then Windows'.
+pub fn project_path(home: &Path, settings: &Settings, project: Option<&str>) -> Result<String, String> {
+    write_shims(home, settings)?;
+    let mut parts = Vec::new();
+    if let Some(name) = project {
+        let folder = settings.php_for(name);
+        if folder != settings.php && !folder.is_empty() {
+            let dir = home.join("bin/shims-php").join(folder);
+            io(fs::create_dir_all(&dir), &dir)?;
+            write_php_shims(home, &dir, folder)?;
+            parts.push(dir.display().to_string());
+        }
+    }
+    parts.push(shims_dir(home).display().to_string());
+    parts.push(std::env::var("PATH").unwrap_or_default());
+    Ok(parts.join(";"))
 }
 
 fn path_entries(path: &str) -> Vec<String> {
@@ -446,16 +485,70 @@ pub fn set_user_path(home: &Path, on: bool) -> Result<(), String> {
     crate::win::set_user_env("Path", &entries.join(";"), kind)
 }
 
-/// Opens a new command window in www with the shims first on PATH.
-pub fn open_terminal(home: &Path) -> Result<(), String> {
+/// Where a project's tools open: "cmd", "bash" (Git Bash) or "code" (VS Code).
+pub fn open_tool(home: &Path, settings: &Settings, tool: &str, project: Option<&str>) -> Result<(), String> {
     const CREATE_NEW_CONSOLE: u32 = 0x0000_0010;
-    let path = format!("{};{}", shims_dir(home).display(), std::env::var("PATH").unwrap_or_default());
-    Command::new("cmd.exe")
-        .args(["/K", "title Locarust && echo Locarust terminali: php, composer, node, npm, python, go, mysql, psql hazir."])
-        .current_dir(home.join("www"))
+    let path = project_path(home, settings, project)?;
+    let dir = match project {
+        Some(name) => home.join("www").join(name),
+        None => home.join("www"),
+    };
+    let mut cmd = match tool {
+        "cmd" => {
+            let title = project.unwrap_or("Locarust");
+            let hello = t!("Locarust terminal: php, composer, node, npm, python, go, mysql and psql are ready.");
+            let mut c = Command::new("cmd.exe");
+            c.args(["/K", &format!("title {title} && echo {hello}")]).creation_flags(CREATE_NEW_CONSOLE);
+            c
+        }
+        "bash" => {
+            let mut c = Command::new(git_bash().ok_or_else(|| t!("Git for Windows is not installed (git-scm.com)."))?);
+            c.arg(format!("--cd={}", dir.display()));
+            c
+        }
+        "code" => {
+            let mut c = Command::new(vs_code().ok_or_else(|| t!("Visual Studio Code is not installed (code.visualstudio.com)."))?);
+            c.arg(&dir);
+            c
+        }
+        _ => return Err(t!("Unknown target.")),
+    };
+    cmd.current_dir(&dir)
         .env("PATH", path)
-        .creation_flags(CREATE_NEW_CONSOLE)
         .spawn()
         .map(|_| ())
         .map_err(|e| t!("Could not open a terminal: {error}", error = e))
+}
+
+/// The first existing file among the usual install places, then PATH.
+fn find_program(places: &[(&str, &str)], on_path: &str) -> Option<PathBuf> {
+    places
+        .iter()
+        .filter_map(|(var, rest)| std::env::var_os(var).map(|v| PathBuf::from(v).join(rest)))
+        .chain(std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default()).map(|p| p.join(on_path)))
+        .find(|p| p.is_file())
+}
+
+pub fn vs_code() -> Option<PathBuf> {
+    let exe = find_program(
+        &[("LOCALAPPDATA", r"Programs\Microsoft VS Code\Code.exe"), ("ProgramFiles", r"Microsoft VS Code\Code.exe")],
+        "code.cmd",
+    )?;
+    // code.cmd lives in <install>\bin; the window comes from Code.exe next to that folder.
+    match exe.extension().and_then(|e| e.to_str()) {
+        Some("cmd") => exe.parent()?.parent().map(|d| d.join("Code.exe")).filter(|p| p.is_file()),
+        _ => Some(exe),
+    }
+}
+
+pub fn git_bash() -> Option<PathBuf> {
+    let exe = find_program(
+        &[("ProgramFiles", r"Git\git-bash.exe"), ("LOCALAPPDATA", r"Programs\Git\git-bash.exe")],
+        "git.exe",
+    )?;
+    // git.exe on PATH is in <install>\cmd or <install>\bin.
+    match exe.file_name().and_then(|n| n.to_str()) {
+        Some("git.exe") => exe.parent()?.parent().map(|d| d.join("git-bash.exe")).filter(|p| p.is_file()),
+        _ => Some(exe),
+    }
 }

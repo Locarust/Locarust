@@ -266,7 +266,7 @@ async fn overview(app: AppHandle) -> Res<Value> {
                 "cache": cache::size(home),
             },
             "backups": backup::list(home),
-            "staleHosts": tagged.iter().any(|t| !names.contains(t)),
+            "staleHosts": tagged.iter().any(|t| !names.iter().any(|n| *t == format!("{n}.{}", tld()))),
             "settings": s.to_json(),
             "versions": {
                 "nginx": versions(home, "nginx"),
@@ -274,6 +274,10 @@ async fn overview(app: AppHandle) -> Res<Value> {
                 "mysql": versions(home, "mysql"),
             },
             "runAtLogon": run_at_logon(),
+            "tools": { "code": services::vs_code().is_some(), "bash": services::git_bash().is_some() },
+            "tld": tld(),
+            "tlds": TLDS,
+            "cron": s.cron.iter().map(|j| json!({ "project": j.project, "every": j.every, "command": j.command })).collect::<Vec<_>>(),
             "onPath": services::on_user_path(home),
             "ssl": s.ssl,
             "httpsPort": s.https_port,
@@ -315,6 +319,13 @@ fn save_settings(app: AppHandle, state: tauri::State<'_, AppState>, settings: Va
     }
     if let Some(on) = settings["autostart"].as_bool() {
         new.autostart = on;
+    }
+    if let Some(t) = settings["tld"].as_str() {
+        if !TLDS.contains(&t) {
+            return Err(t!("Unknown domain suffix."));
+        }
+        new.tld = t.into();
+        set_tld(t);
     }
     new.save(&state.home)?;
     let old = std::mem::replace(&mut inner.settings, new.clone());
@@ -563,11 +574,167 @@ fn delete_profile(app: AppHandle, state: tauri::State<'_, AppState>, name: Strin
 
 // ---------- terminal and PATH ----------
 
+/// tool: "cmd", "bash" or "code"; with a project it opens in that folder with that project's PHP.
 #[tauri::command]
-fn open_terminal(state: tauri::State<'_, AppState>) -> Res<()> {
+fn open_tool(state: tauri::State<'_, AppState>, tool: String, name: Option<String>) -> Res<()> {
+    if name.as_deref().is_some_and(|n| !valid_name(n) || !state.home.join("www").join(n).is_dir()) {
+        return Err(t!("Invalid project name."));
+    }
     let settings = state.lock().settings.clone();
-    services::write_shims(&state.home, &settings)?;
-    services::open_terminal(&state.home)
+    services::open_tool(&state.home, &settings, &tool, name.as_deref())
+}
+
+// ---------- port doctor ----------
+
+/// Every port Locarust needs with the settings now: free, held by Locarust, or held by another
+/// program (with its name and a free port to use instead).
+#[tauri::command]
+async fn port_doctor(app: AppHandle) -> Res<Value> {
+    blocking(&app, |state| {
+        let s = state.lock().settings.clone();
+        let ours = state.home.join("bin").to_string_lossy().to_lowercase();
+        let pools = s.php_pools(&state.home).len().max(1) as u16;
+        let wanted = [
+            ("port", 1, true),
+            ("https_port", 1, s.ssl),
+            ("php_port", pools * PHP_WORKERS, true),
+            ("db_port", 1, !s.mysql.is_empty()),
+            ("pg_port", 1, !s.postgresql.is_empty()),
+            ("redis_port", 1, !s.redis.is_empty()),
+            ("memcached_port", 1, !s.memcached.is_empty()),
+            ("mail_port", 1, !s.mailpit.is_empty()),
+            ("smtp_port", 1, !s.mailpit.is_empty()),
+        ];
+        let taken: Vec<u16> = PORTS.iter().map(|(k, _)| s.port_of(k)).collect();
+        let free = |p: u16| win::port_owner(p).is_none() && !port_busy(p);
+        let mut rows = Vec::new();
+        for (key, count, _) in wanted.into_iter().filter(|w| w.2) {
+            let first = s.port_of(key);
+            let holder = (first..first.saturating_add(count)).find_map(|p| win::port_user(p).map(|u| (p, u)));
+            let (status, program, pid, port) = match &holder {
+                None => ("free", String::new(), 0, first),
+                Some((p, (pid, name))) => {
+                    let mine = win::exe_path(*pid).is_some_and(|e| e.to_string_lossy().to_lowercase().starts_with(&ours));
+                    (if mine { "ours" } else { "busy" }, name.clone(), *pid, *p)
+                }
+            };
+            // A free run of `count` ports, starting from the usual alternatives.
+            let suggestion = if status == "busy" {
+                let start = match key {
+                    "port" => 8080,
+                    "https_port" => 8443,
+                    _ => first.saturating_add(count),
+                };
+                (start..u16::MAX - count).find(|p| (*p..p + count).all(|q| free(q) && !taken.contains(&q)))
+            } else {
+                None
+            };
+            rows.push(json!({ "key": key, "port": port, "status": status, "program": program, "pid": pid, "suggestion": suggestion }));
+        }
+        Ok(Value::Array(rows))
+    })
+    .await
+}
+
+// ---------- logs ----------
+
+fn log_file(home: &std::path::Path, name: &str) -> Res<PathBuf> {
+    let ok = name.ends_with(".log") && name.bytes().all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b));
+    let path = home.join("logs").join(name);
+    if ok && path.is_file() { Ok(path) } else { Err(t!("Unknown log file.")) }
+}
+
+#[tauri::command]
+fn logs(state: tauri::State<'_, AppState>) -> Value {
+    let mut list: Vec<Value> = std::fs::read_dir(state.home.join("logs"))
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter_map(|e| {
+            let name = e.file_name().to_string_lossy().into_owned();
+            let size = e.metadata().ok().filter(|m| m.is_file())?.len();
+            log_file(&state.home, &name).ok().map(|_| json!({ "name": name, "size": size }))
+        })
+        .collect();
+    list.sort_by(|a, b| a["name"].as_str().cmp(&b["name"].as_str()));
+    Value::Array(list)
+}
+
+/// The end of a log file (last 256 KB), read while the service keeps writing to it.
+#[tauri::command]
+fn log_tail(state: tauri::State<'_, AppState>, name: String) -> Res<String> {
+    use std::io::{Read, Seek, SeekFrom};
+    let path = log_file(&state.home, &name)?;
+    let mut file = std::fs::File::open(&path).map_err(|e| e.to_string())?;
+    let len = file.metadata().map(|m| m.len()).unwrap_or(0);
+    let start = len.saturating_sub(256 * 1024);
+    file.seek(SeekFrom::Start(start)).map_err(|e| e.to_string())?;
+    let mut bytes = Vec::new();
+    file.read_to_end(&mut bytes).map_err(|e| e.to_string())?;
+    let text = String::from_utf8_lossy(&bytes);
+    // Cut a partial first line.
+    Ok(if start > 0 { text.split_once('\n').map(|(_, rest)| rest.to_string()).unwrap_or_default() } else { text.into_owned() })
+}
+
+// ---------- scheduled tasks ----------
+
+#[tauri::command]
+fn save_cron(state: tauri::State<'_, AppState>, jobs: Vec<CronJob>) -> Res<()> {
+    if let Some(bad) = jobs.iter().find(|j| !j.valid()) {
+        return Err(t!("Invalid scheduled task: {command}", command = bad.command));
+    }
+    let mut inner = state.lock();
+    inner.settings.cron = jobs;
+    inner.settings.save(&state.home)
+}
+
+/// Once a minute while the services run: starts the tasks that are due, each in its project
+/// folder with that project's PHP; output goes to logs\cron.log. A task still running is not started again.
+fn cron(app: AppHandle) {
+    use std::io::Write;
+    let mut running: BTreeMap<usize, std::process::Child> = BTreeMap::new();
+    loop {
+        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default();
+        std::thread::sleep(Duration::from_secs(60 - now.as_secs() % 60));
+        let minute = now.as_secs() / 60 + 1;
+        let state = app.state::<AppState>();
+        let (settings, on) = {
+            let inner = state.lock();
+            (inner.settings.clone(), inner.stack.is_some())
+        };
+        running.retain(|_, child| matches!(child.try_wait(), Ok(None)));
+        if !on {
+            continue;
+        }
+        for (i, job) in settings.cron.iter().enumerate() {
+            let dir = state.home.join("www").join(&job.project);
+            if minute % job.every as u64 != 0 || running.contains_key(&i) || !dir.is_dir() {
+                continue;
+            }
+            let log = state.home.join("logs/cron.log");
+            let Ok(mut file) = std::fs::OpenOptions::new().create(true).append(true).open(&log) else { continue };
+            let _ = writeln!(file, "[{}] {}: {}", win::stamp(), job.project, job.command);
+            let (Ok(out), Ok(err)) = (file.try_clone(), file.try_clone()) else { continue };
+            let Ok(path) = services::project_path(&state.home, &settings, Some(&job.project)) else { continue };
+            // As typed: /S strips only the outer quotes, so the command's own quotes reach cmd intact.
+            use std::os::windows::process::CommandExt;
+            let child = hidden(std::process::Command::new("cmd.exe").args(["/D", "/S", "/C"]).raw_arg(format!("\"{}\"", job.command)))
+                .current_dir(&dir)
+                .env("PATH", path)
+                .stdin(std::process::Stdio::null())
+                .stdout(out)
+                .stderr(err)
+                .spawn();
+            match child {
+                Ok(c) => {
+                    running.insert(i, c);
+                }
+                Err(e) => {
+                    let _ = writeln!(file, "  {e}");
+                }
+            }
+        }
+    }
 }
 
 #[tauri::command]
@@ -593,6 +760,9 @@ async fn set_ssl(app: AppHandle, on: bool) -> Res<String> {
     };
     if on && !ssl::ca_trusted() {
         blocking(&app, |state| ssl::trust_ca(&state.home)).await?;
+    }
+    if on {
+        ssl::firefox_use_windows_roots();
     }
     if running {
         restart(app.clone()).await?;
@@ -1040,7 +1210,7 @@ fn open(state: tauri::State<'_, AppState>, target: String, name: Option<String>)
         }
         // Only local project addresses (an installed app's admin page).
         ("url", Some(u)) if (u.starts_with("http://") || u.starts_with("https://"))
-            && u.split('/').nth(2).and_then(|h| h.split(':').next()).is_some_and(|h| h.ends_with(&format!(".{TLD}"))) => u.into(),
+            && u.split('/').nth(2).and_then(|h| h.split(':').next()).is_some_and(|h| h.ends_with(&format!(".{}", tld()))) => u.into(),
         ("author", _) => AUTHOR_URL.into(),
         ("sponsor", _) => SPONSOR_URL.into(),
         ("github", _) => GITHUB_URL.into(),
@@ -1263,9 +1433,12 @@ fn main() {
     let autostart = settings.autostart;
     i18n::set(&home, &settings.lang);
 
-    tauri::Builder::default()
-        // A second launch brings the running window forward instead of a new copy.
-        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| show_window(app)))
+    let builder = tauri::Builder::default();
+    // A second launch brings the running window forward instead of a new copy. Not in dev
+    // builds, so one can run next to an installed Locarust.
+    #[cfg(not(debug_assertions))]
+    let builder = builder.plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| show_window(app)));
+    builder
         .manage(AppState {
             home,
             inner: Mutex::new(Inner { settings, stack: None, starting: false, update: None }),
@@ -1275,9 +1448,10 @@ fn main() {
             services, service_action, start, stop, restart, overview, set_ssl, trust_ca, project_db, create_project_db,
             drop_project_db, edit_site_conf, reset_site_conf, apply_configs, edit_config, php_extensions,
             set_php_extension, components, install_component, remove_component,
-            refresh_catalog, set_service, save_profile, apply_profile, delete_profile, open_terminal, set_path, save_settings, set_project_php, set_logon,
+            refresh_catalog, set_service, save_profile, apply_profile, delete_profile, open_tool, set_path, save_settings, set_project_php, set_logon,
             quick_app, templates, template_versions, backup_project, backup_databases, restore, fix_hosts, open, check_update, install_update,
-            languages, translations, set_language, conf, set_conf, delete_project, clear_cache, apps, new_password, install_app, save_credentials
+            languages, translations, set_language, conf, set_conf, delete_project, clear_cache, apps, new_password, install_app, save_credentials,
+            port_doctor, logs, log_tail, save_cron
         ])
         .on_window_event(|window, event| {
             // The close button hides to the tray; quitting is in the tray menu.
@@ -1290,6 +1464,8 @@ fn main() {
             build_tray(app)?;
             let handle = app.handle().clone();
             std::thread::spawn(move || watch(handle));
+            let handle = app.handle().clone();
+            std::thread::spawn(move || cron(handle));
             if !in_tray {
                 show_window(app.handle());
             }
@@ -1313,6 +1489,7 @@ fn main() {
                 // At start, then every hour while Locarust stays open in the tray (it can run for days).
                 // Each new version is announced once; the band button stays until it is installed.
                 let mut announced = String::new();
+                let mut announced_components = String::new();
                 loop {
                     if let Ok(Some(version)) = check_update(handle.clone()).await {
                         if version != announced {
@@ -1321,6 +1498,20 @@ fn main() {
                             announced = version;
                         }
                     }
+                    // Patch releases of installed components (PHP 8.4.27 -> 8.4.28), from a fresh catalog.
+                    let found = blocking(&handle, |state| {
+                        let _ = catalog::refresh(&state.home);
+                        Ok(catalog::updates(&state.home))
+                    })
+                    .await
+                    .unwrap_or_default();
+                    let list: Vec<String> = found.iter().map(|u| format!("{} {}", u["name"].as_str().unwrap_or_default(), u["to"].as_str().unwrap_or_default())).collect();
+                    let list = list.join(", ");
+                    if !list.is_empty() && list != announced_components {
+                        notice(&handle, t!("Component updates are available: {list}. See Components.", list = list));
+                        changed(&handle);
+                    }
+                    announced_components = list;
                     let _ = tauri::async_runtime::spawn_blocking(|| std::thread::sleep(Duration::from_secs(3600))).await;
                 }
             });

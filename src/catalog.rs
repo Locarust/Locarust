@@ -2,7 +2,7 @@
 //! verified with SHA-256 and unpacked to bin/<service>/<folder>. The catalog is embedded;
 //! "Refresh catalog" saves the GitHub copy to etc/catalog.json, which then wins.
 
-use crate::core::{io, marker, versions, write};
+use crate::core::{io, marker, version_key, versions, write};
 use crate::update::{curl, system32};
 use serde_json::Value;
 use std::fs;
@@ -63,7 +63,56 @@ pub fn with_state(home: &Path) -> Value {
             c["versions"] = out.into();
         }
     }
+    catalog["updates"] = updates(home).into();
     catalog
+}
+
+/// "php-8.4.27-nts-Win32-vs17-x64" -> ("php-*-nts-Win32-vs17-x64", "8.4.27"): the build shape
+/// (family and variant, e.g. thread-safe or not) and the version. "node-v22.1.0-win-x64" -> ("node-*-win-x64", "22.1.0").
+fn split_folder(folder: &str) -> Option<(String, &str)> {
+    let mut parts: Vec<&str> = folder.split('-').collect();
+    let i = parts.iter().position(|p| p.trim_start_matches('v').starts_with(|c: char| c.is_ascii_digit()))?;
+    let version = parts[i].trim_start_matches('v');
+    parts[i] = "*";
+    Some((parts.join("-"), version))
+}
+
+fn line_of(version: &str) -> String {
+    version.split('.').take(2).collect::<Vec<_>>().join(".")
+}
+
+/// Installed versions with a newer patch release of the same line in the catalog
+/// (PHP 8.4.27 -> 8.4.28; never 8.4 -> 8.5, which can break projects).
+pub fn updates(home: &Path) -> Vec<Value> {
+    let catalog = load(home);
+    let mut found = Vec::new();
+    for c in catalog["components"].as_array().into_iter().flatten() {
+        let id = c["id"].as_str().unwrap_or_default();
+        let installed = versions(home, id);
+        for folder in &installed {
+            let Some((family, version)) = split_folder(folder) else { continue };
+            let newest = c["versions"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(|v| Some((v["version"].as_str()?, v["folder"].as_str()?)))
+                .filter(|(_, f)| split_folder(f).is_some_and(|(fam, ver)| fam == family && line_of(ver) == line_of(version)))
+                .max_by_key(|(_, f)| version_key(f));
+            if let Some((new_version, new_folder)) = newest {
+                if version_key(new_folder) > version_key(folder) && !installed.iter().any(|i| i == new_folder) {
+                    found.push(serde_json::json!({
+                        "id": id,
+                        "name": c["name"],
+                        "from": version,
+                        "to": new_version,
+                        "folder": folder,
+                        "newFolder": new_folder,
+                    }));
+                }
+            }
+        }
+    }
+    found
 }
 
 fn entry(home: &Path, id: &str, folder: &str) -> Result<Value, String> {
@@ -167,6 +216,16 @@ mod tests {
                 assert!(safe_folder(v["folder"].as_str().unwrap()));
             }
         }
+    }
+
+    #[test]
+    fn update_lines() {
+        assert_eq!(split_folder("php-8.4.27-nts-Win32-vs17-x64"), Some(("php-*-nts-Win32-vs17-x64".into(), "8.4.27")));
+        assert_eq!(split_folder("node-v22.1.0-win-x64"), Some(("node-*-win-x64".into(), "22.1.0")));
+        // A thread-safe build is not "updated" to a non-thread-safe one.
+        assert_ne!(split_folder("php-8.3.33-Win32-vs16-x64").unwrap().0, split_folder("php-8.3.37-nts-Win32-vs16-x64").unwrap().0);
+        assert_eq!(line_of("8.4.27"), "8.4");
+        assert!(version_key("php-8.4.28-nts") > version_key("php-8.4.27-nts"));
     }
 
     #[test]
