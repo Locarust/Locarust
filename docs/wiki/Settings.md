@@ -25,6 +25,22 @@ English and Turkish are built in. New languages are downloaded from GitHub at st
 
 Change a port when another program already uses it. **Save** applies and restarts.
 
+## Project addresses
+
+**Domain suffix:** `.slw` (default), `.test` or `.local`. Projects open at `name.suffix`; the hosts file (one admin prompt) and HTTPS certificates follow.
+
+## Port doctor
+
+![Port doctor](https://raw.githubusercontent.com/Megabre/Locarust/main/site/img/port-doctor.png)
+
+**Check ports** lists every port Locarust needs with the program holding it (name and PID) and a free alternative. **Use the suggested ports** saves them and restarts.
+
+## Scheduled tasks
+
+![Scheduled tasks](https://raw.githubusercontent.com/Megabre/Locarust/main/site/img/scheduled-tasks.png)
+
+A command that runs in a project folder every N minutes (1–1440) while the services are on, with that project's PHP — e.g. `php artisan schedule:run` every minute. Output goes to `logs\cron.log`, readable in the **Logs** tab. A task still running is not started again.
+
 ## Startup
 
 - **Start the services when Locarust opens.**

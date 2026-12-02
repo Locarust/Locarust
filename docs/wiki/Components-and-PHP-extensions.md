@@ -2,7 +2,7 @@
 
 ## Components
 
-The **Components** tab lists every service with its versions.
+The **Components** tab lists every service with its versions. When the catalog has a newer patch release of an installed version (PHP 8.5.10 → 8.5.13), a band at the top offers it in one click; the selected version switches to it. Locarust checks every hour and tells you once.
 
 ![Components](https://raw.githubusercontent.com/Megabre/Locarust/main/site/img/components.png)
 

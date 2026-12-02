@@ -2,6 +2,8 @@
 
 Önce günlüklere bakın: **Günlükler** sekmesi her dosyanın sonunu canlı gösterir (`C:\Locarust\logs`).
 
+![Günlükler](https://raw.githubusercontent.com/Megabre/Locarust/main/site/img/tr/logs.png)
+
 | Günlük | Yazan |
 |---|---|
 | `nginx-error.log`, `nginx-access.log` | nginx |
@@ -10,8 +12,11 @@
 | `mysql-error.log` | MySQL / MariaDB |
 | `postgresql.log`, `redis.log`, `memcached.log`, `mailpit.log` | Diğer servisler |
 | `quickapp.log` | Yeni proje / Uygulamalar kurulumları (Composer çıktısı) |
+| `cron.log` | Zamanlanmış görevler |
 
 ## "Port başka bir program tarafından kullanılıyor"
+
+![Port doktoru](https://raw.githubusercontent.com/Megabre/Locarust/main/site/img/tr/port-doctor.png)
 
 O portta başka bir web sunucusu ya da veritabanı çalışıyor: Laragon, XAMPP, WAMP, IIS, Skype, başka bir Locarust. Hata mesajı programın adını ve PID'sini söyler. **Ayarlar → Port doktoru → Portları denetle** her portu kimin tuttuğunu gösterir; **Önerilen portları kullan** boş portları tek tıkla kaydeder.
 

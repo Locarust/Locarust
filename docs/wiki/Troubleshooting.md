@@ -2,6 +2,8 @@
 
 Start with the logs: the **Logs** tab shows the end of every file live (`C:\Locarust\logs`).
 
+![Logs](https://raw.githubusercontent.com/Megabre/Locarust/main/site/img/logs.png)
+
 | Log | Written by |
 |---|---|
 | `nginx-error.log`, `nginx-access.log` | nginx |
@@ -10,8 +12,11 @@ Start with the logs: the **Logs** tab shows the end of every file live (`C:\Loca
 | `mysql-error.log` | MySQL / MariaDB |
 | `postgresql.log`, `redis.log`, `memcached.log`, `mailpit.log` | Other services |
 | `quickapp.log` | New project / Apps installers (Composer output) |
+| `cron.log` | Scheduled tasks |
 
 ## Port is used by another program
+
+![Port doctor](https://raw.githubusercontent.com/Megabre/Locarust/main/site/img/port-doctor.png)
 
 *"Port 80 is used by httpd.exe (PID 5880). Settings → Port doctor finds free ports in one click."*
 
