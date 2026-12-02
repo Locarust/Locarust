@@ -149,8 +149,22 @@
         <label><input type="radio" name="conf-kind" value="mysql"> MySQL</label>
         <label><input type="radio" name="conf-kind" value="nginx"> Nginx</label>
         <label><input type="radio" name="conf-kind" value="apache"> Apache</label>
+        <label><input type="radio" name="conf-kind" value="postgresql"> PostgreSQL</label>
+        <label><input type="radio" name="conf-kind" value="redis"> Redis</label>
+        <label><input type="radio" name="conf-kind" value="memcached"> Memcached</label>
+        <label><input type="radio" name="conf-kind" value="mailpit"> Mailpit</label>
       </div>
     </div>
+    <form id="dbpass-form" class="settings-block dbpass" hidden>
+      <h2>Root password</h2>
+      <p class="hint">MySQL/MariaDB's root account. Empty is the usual local setup. Locarust, phpMyAdmin and Adminer use the new password at once; projects that sign in as root (wp-config.php, .env) must be updated by you.</p>
+      <div class="row">
+        <input id="dbpass" type="password" maxlength="64" autocomplete="new-password" spellcheck="false" placeholder="(empty)" aria-label="Root password">
+        <label class="check"><input id="dbpass-show" type="checkbox"> Show</label>
+        <button class="btn btn-primary" type="submit">Change the password</button>
+      </div>
+    </form>
+
     <form id="conf-form" class="conf-form">
       <label class="conf-version" id="conf-version-wrap"><span>PHP version</span><select id="conf-version"></select></label>
       <div id="conf-fields" class="conf-fields"></div>
@@ -259,6 +273,12 @@
         <span class="hint">Running services restart with the new settings.</span>
       </div>
     </form>
+
+    <div class="settings-block">
+      <h2>Database manager</h2>
+      <p class="hint">What the database buttons open. phpMyAdmin and Adminer run at localhost/phpmyadmin and localhost/adminer; HeidiSQL and DBeaver are desktop programs you install yourself. Download and manage them in Components.</p>
+      <div class="row"><select id="s-dbadmin" aria-label="Database manager"></select></div>
+    </div>
 
     <div class="settings-block">
       <h2>Port doctor</h2>

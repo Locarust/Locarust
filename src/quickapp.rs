@@ -197,18 +197,18 @@ fn install_wordpress(home: &Path, dir: &Path, req: &Request, settings: &Settings
     run(home, tar, "tar", progress)?;
     io(fs::rename(work.join("wordpress"), dir), dir)?;
     let _ = fs::remove_dir_all(&work);
-    wp_config(dir, &req.name, settings.db_port)
+    wp_config(dir, &req.name, settings.db_port, &settings.db_password)
 }
 
 /// wp-config.php: the project's database plus unique security keys from the official API.
-pub(crate) fn wp_config(dir: &Path, project: &str, db_port: u16) -> Result<(), String> {
+pub(crate) fn wp_config(dir: &Path, project: &str, db_port: u16, db_password: &str) -> Result<(), String> {
     let sample = io(fs::read_to_string(dir.join("wp-config-sample.php")), dir)?;
     let salts = fetch_text("https://api.wordpress.org/secret-key/1.1/salt/")?;
     let keys: Vec<&str> = salts.lines().filter_map(|l| l.split('\'').nth(3)).collect();
     let mut config = sample
         .replace("database_name_here", &db_name(project))
         .replace("username_here", "root")
-        .replace("'password_here'", "''")
+        .replace("'password_here'", &format!("'{db_password}'"))
         .replace("'localhost'", &format!("'127.0.0.1:{db_port}'"));
     for key in keys {
         config = config.replacen("put your unique phrase here", &key.replace('\'', ""), 1);
@@ -228,6 +228,11 @@ fn install_composer_project(home: &Path, dir: &Path, package: &str, req: &Reques
     run(home, cmd, &format!("composer create-project {package}"), progress)
 }
 
+/// Percent-encodes everything but letters, digits and -._~ (for a password inside a URL).
+fn url_encode(s: &str) -> String {
+    s.bytes().map(|b| if b.is_ascii_alphanumeric() || b"-._~".contains(&b) { (b as char).to_string() } else { format!("%{b:02X}") }).collect()
+}
+
 /// Connects frameworks such as Laravel and Symfony to their database.
 fn configure(home: &Path, dir: &Path, req: &Request, settings: &Settings, db: Option<&Db>, progress: Progress) -> Result<(), String> {
     let Some(db) = db else { return Ok(()) };
@@ -242,7 +247,7 @@ fn configure(home: &Path, dir: &Path, req: &Request, settings: &Settings, db: Op
                     ("DB_PORT", db.port.to_string()),
                     ("DB_DATABASE", database),
                     ("DB_USERNAME", "root".into()),
-                    ("DB_PASSWORD", String::new()),
+                    ("DB_PASSWORD", db.password.clone()),
                 ],
             )?;
             progress(None, t!("Running database migrations…"));
@@ -252,7 +257,7 @@ fn configure(home: &Path, dir: &Path, req: &Request, settings: &Settings, db: Op
         }
         "symfony" => env_set(
             &dir.join(".env.local"),
-            &[("DATABASE_URL", format!("\"mysql://root:@127.0.0.1:{}/{database}?charset=utf8mb4\"", db.port))],
+            &[("DATABASE_URL", format!("\"mysql://root:{}@127.0.0.1:{}/{database}?charset=utf8mb4\"", url_encode(&db.password), db.port))],
         ),
         _ => Ok(()),
     }

@@ -21,7 +21,7 @@ If you are an AI agent helping someone who uses Locarust, follow these rules. Th
 |---|---|
 | New framework project | Overview → New project |
 | WordPress/Joomla/MediaWiki with admin | Apps |
-| phpMyAdmin / Adminer | Apps |
+| phpMyAdmin / Adminer / HeidiSQL / DBeaver | Components → Database manager |
 | php.ini / my.ini / nginx / Apache values | Configuration |
 | Install or switch versions, extensions, ionCube | Components |
 | Ports, web server, HTTPS, PATH, profiles | Settings |

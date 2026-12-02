@@ -13,8 +13,8 @@
 | **[Kurulum](Kurulum)** | İndirme, kurulum, ilk açılış |
 | **[Hızlı başlangıç](Hızlı-Başlangıç)** | Beş dakikada ilk siteniz |
 | **[Projeler](Projeler)** | Yeni proje, adresler, proje başına PHP, silme |
-| **[Uygulamalar](Uygulamalar)** | WordPress, Joomla, MediaWiki, phpMyAdmin, Adminer tek tıkla |
-| **[Yapılandırma](Yapılandırma)** | php.ini, my.ini, nginx ve Apache ayarları |
+| **[Uygulamalar](Uygulamalar)** | WordPress, Joomla, Drupal, CPalius, phpBB, MyBB… tek tıkla |
+| **[Yapılandırma](Yapılandırma)** | PHP, MySQL, nginx, Apache, PostgreSQL, Redis, Memcached, Mailpit ayarları |
 | **[Sorun giderme](Sorun-Giderme)** | Bir şey açılmadığında |
 | **[SSS](SSS)** | Sık sorulan sorular |
 

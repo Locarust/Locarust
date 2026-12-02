@@ -35,28 +35,6 @@
       }
     },
     {
-      "id": "phpmyadmin", "name": "phpMyAdmin", "category": "Database", "version": "5.2.3",
-      "url": "https://files.phpmyadmin.net/phpMyAdmin/5.2.3/phpMyAdmin-5.2.3-all-languages.zip",
-      "sha256": "2d2e13c735366d318425c78e4ee2cc8fc648d77faba3ddea2cd516e43885733f",
-      "root": "phpMyAdmin-5.2.3-all-languages", "installer": "phpmyadmin", "db": false, "admin": "/", "php_max": "8.3",
-      "home": "https://www.phpmyadmin.net",
-      "description": {
-        "en": "Manage MySQL and MariaDB databases in the browser. Signs in to Locarust's server automatically.",
-        "tr": "MySQL ve MariaDB veritabanlarını tarayıcıdan yönetin. Locarust sunucusuna kendiliğinden giriş yapar."
-      }
-    },
-    {
-      "id": "adminer", "name": "Adminer", "category": "Database", "version": "6.3.1",
-      "url": "https://github.com/vrana/adminer/releases/download/v6.3.1/adminer-6.3.1.php",
-      "sha256": "a9aed04e4e68c4e46283804a69ee70cad4fbf23203b46470b760868b2fd9bd76",
-      "root": "", "installer": "adminer", "db": false, "admin": "/",
-      "home": "https://www.adminer.org",
-      "description": {
-        "en": "A single-file database manager for MySQL, MariaDB and PostgreSQL. Signs in automatically.",
-        "tr": "MySQL, MariaDB ve PostgreSQL için tek dosyalık veritabanı yöneticisi. Kendiliğinden giriş yapar."
-      }
-    },
-    {
       "id": "cpalius", "name": "CPalius", "category": "CMS", "version": "2.2.74",
       "url": "https://github.com/CPalius/CPalius-Core/archive/refs/tags/v2.2.74.zip",
       "sha256": "034fa67ce55b4b9de9a70bc44ff2bd2e56c692dfe746cdb602ee28f12901df4e",

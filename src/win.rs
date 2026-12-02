@@ -197,6 +197,16 @@ pub fn kill(pid: u32) {
     }
 }
 
+/// Opens a web address, file or folder with the program Windows associates with it
+/// (explorer.exe misreads addresses that contain "/" options such as ?route=/x).
+pub fn shell_open(target: &str) -> Result<(), String> {
+    use windows_sys::Win32::UI::Shell::ShellExecuteW;
+    let (verb, file) = (to_wide("open"), to_wide(target));
+    let code = unsafe { ShellExecuteW(std::ptr::null_mut(), verb.as_ptr(), file.as_ptr(), std::ptr::null(), std::ptr::null(), 1) };
+    // Values above 32 mean success.
+    if code as isize > 32 { Ok(()) } else { Err(t!("Could not open {target}.", target = target)) }
+}
+
 /// Local time for file names: 2026-12-01_14-30-05
 pub fn stamp() -> String {
     let mut t: SYSTEMTIME = unsafe { std::mem::zeroed() };

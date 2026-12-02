@@ -385,7 +385,7 @@ impl Conn {
                 Ok(lines
                     .iter()
                     .filter_map(|line| {
-                        let f = if mlsd { suppaftp::list::File::from_mlsx_line(line).ok()? } else { line.parse::<suppaftp::list::File>().ok()? };
+                        let f = if mlsd { suppaftp::list::ListParser::parse_mlsd(line).ok()? } else { line.parse::<suppaftp::list::File>().ok()? };
                         let mtime = f.modified().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
                         (f.is_directory() || f.is_file()).then(|| (f.name().to_string(), f.is_directory(), (f.size() as u64, mtime)))
                     })

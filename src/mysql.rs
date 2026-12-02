@@ -14,6 +14,8 @@ const SYSTEM_DBS: &[&str] = &["information_schema", "mysql", "performance_schema
 pub struct Db {
     pub dir: PathBuf,
     pub port: u16,
+    /// root's password ("" = none).
+    pub password: String,
 }
 
 /// The first tool found in bin (MariaDB uses the new names, MySQL the old ones).
@@ -137,7 +139,6 @@ pub fn wait_ready(child: &mut Child, port: u16) -> Result<(), String> {
 
 /// Asks for a graceful shutdown first; kills it if still running after 60 s.
 /// MariaDB listens to the "MySQLShutdown<pid>" event, MySQL 8 does not and gets an SQL SHUTDOWN.
-// ponytail: SHUTDOWN assumes a passwordless root; add a password setting if users set one.
 pub fn stop(child: &mut Child, db: &Db) {
     if !matches!(child.try_wait(), Ok(None)) {
         return;
@@ -164,7 +165,38 @@ impl Db {
     fn client(&self, names: &[&str]) -> Command {
         let mut cmd = service(&tool(&self.dir, names));
         cmd.args(["--host=127.0.0.1", &format!("--port={}", self.port), "--user=root", "--default-character-set=utf8mb4"]);
+        // The client reads it from the environment, so it never shows in the process list.
+        cmd.env("MYSQL_PWD", &self.password);
         cmd
+    }
+
+    /// Every root account (localhost, 127.0.0.1, ::1...) gets `password`.
+    pub fn set_password(&self, password: &str) -> Result<(), String> {
+        let hosts = self.query("SELECT Host FROM mysql.user WHERE User = 'root'")?;
+        // One connection for all statements: after the first ALTER, a new connection with the old
+        // password would be refused and the accounts would be left half changed.
+        // valid_db_password has no quotes or backslashes, so it is safe in the string literal.
+        let sql: String = hosts
+            .lines()
+            .map(str::trim)
+            .filter(|h| !h.is_empty() && !h.contains('\''))
+            .map(|host| format!("ALTER USER 'root'@'{host}' IDENTIFIED BY '{password}'; "))
+            .chain(["FLUSH PRIVILEGES".to_string()])
+            .collect();
+        self.query(&sql).map(|_| ())
+    }
+
+    /// Signs in with the configured password; a data folder still without one (a newly used
+    /// MySQL/MariaDB version) gets it.
+    pub fn ensure_password(&self) -> Result<(), String> {
+        if self.query("SELECT 1").is_ok() {
+            return Ok(());
+        }
+        let blank = Db { password: String::new(), ..self.clone() };
+        if !self.password.is_empty() && blank.query("SELECT 1").is_ok() {
+            return blank.set_password(&self.password);
+        }
+        Err(t!("MySQL/MariaDB refused the root password saved in Locarust. Set it again in Configuration → MySQL."))
     }
 
     fn run(mut cmd: Command, what: &str) -> Result<String, String> {

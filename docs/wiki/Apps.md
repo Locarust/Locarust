@@ -9,8 +9,6 @@ The **Apps** tab installs complete web applications in one go, each in its own p
 | **WordPress** | Website and blog platform | ✔ | Installed with WordPress' own installer |
 | **Joomla** | Multilingual CMS | ✔ | Needs PHP 8.3 or newer |
 | **MediaWiki** | The wiki behind Wikipedia | ✔ | Needs PHP 8.2 or newer |
-| **phpMyAdmin** | MySQL/MariaDB in the browser | — | Signs in as root automatically; needs PHP 8.3 or older |
-| **Adminer** | Single-file database manager | — | Signs in as root automatically |
 | **CPalius** | Enterprise application core on Symfony 7.4 | ✔ | PHP 8.4+; finish in its setup wizard |
 | **Drupal** | Flexible CMS for large sites | ✔ | PHP 8.3+; finish in its setup wizard |
 | **phpBB** | Classic open-source forum | ✔ | Up to PHP 8.4; finish in its setup wizard |
@@ -52,3 +50,5 @@ The app list is [`apps.json`](https://github.com/Megabre/Locarust/blob/main/apps
 
 - **Apps** install finished applications with an admin account.
 - **Quick app** (Overview → New project) creates framework skeletons through Composer (Laravel, Symfony, Drupal, CodeIgniter, CakePHP) and WordPress, with the version you choose. See [Projects](Projects).
+
+phpMyAdmin and Adminer moved to **Components → Database manager** (see [Databases](Databases)).

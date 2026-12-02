@@ -81,7 +81,7 @@ async function refreshServices() {
     const restartLabel = s.paused ? t("Start") : t("Restart");
     const actions = running ? `<span class="plate-actions">
         <button class="icon-btn" type="button" data-svc="restart" data-name="${esc(s.id)}" title="${esc(restartLabel)}" aria-label="${esc(`${restartLabel}: ${s.name}`)}">${icon(s.paused ? "power" : "refresh")}</button>
-        ${s.id === "MySQL" && !s.paused ? `<button class="icon-btn" type="button" data-pma="" title="phpMyAdmin" aria-label="phpMyAdmin">${icon("database")}</button>` : ""}
+        ${s.id === "MySQL" && !s.paused ? `<button class="icon-btn" type="button" data-dbopen="" title="${esc(t("Open the database manager"))}" aria-label="${esc(t("Open the database manager"))}">${icon("database")}</button>` : ""}
         ${s.id === "Mailpit" && !s.paused ? `<button class="icon-btn" type="button" data-open="mailpit" title="${esc(t("Open the inbox"))}" aria-label="${esc(t("Open the inbox"))}">${icon("mail")}</button>` : ""}
         ${s.stoppable && !s.paused ? `<button class="icon-btn" type="button" data-svc="stop" data-name="${esc(s.id)}" title="${esc(t("Stop"))}" aria-label="${esc(`${t("Stop")}: ${s.name}`)}">${icon("power")}</button>` : ""}
       </span>` : "";
@@ -139,6 +139,7 @@ function renderProjects(list) {
       <button class="icon-btn" type="button" data-site="${esc(p.name)}" title="${esc(t("Open in browser"))}" aria-label="${esc(`${t("Open in browser")}: ${p.name}`)}">${icon("external")}</button>
       <button class="icon-btn" type="button" data-folder="${esc(p.name)}" title="${esc(t("Open folder"))}" aria-label="${esc(`${t("Open folder")}: ${p.name}`)}">${icon("folder")}</button>
       <button class="icon-btn" type="button" data-tool="cmd" data-project="${esc(p.name)}" title="${esc(t("Terminal (with this project's PHP)"))}" aria-label="${esc(`${t("Terminal (with this project's PHP)")}: ${p.name}`)}">${icon("terminal")}</button>
+      ${overview.settings.mysql ? `<button class="icon-btn" type="button" data-dbopen="${esc(p.name)}" title="${esc(t("Open the database"))}" aria-label="${esc(`${t("Open the database")}: ${p.name}`)}">${icon("database")}</button>` : ""}
       ${p.server ? `<button class="icon-btn" type="button" data-deploy="${esc(p.name)}" title="${esc(t("Publish to the server"))}" aria-label="${esc(`${t("Publish to the server")}: ${p.name}`)}">${icon("upload")}</button>` : ""}
       ${overview.tools?.code ? `<button class="icon-btn" type="button" data-tool="code" data-project="${esc(p.name)}" title="${esc(t("Open in VS Code"))}" aria-label="${esc(`${t("Open in VS Code")}: ${p.name}`)}">${icon("code")}</button>` : ""}
       <button class="icon-btn" type="button" data-backup="${esc(p.name)}" title="${esc(t("Back up (files + database)"))}" aria-label="${esc(`${t("Back up (files + database)")}: ${p.name}`)}">${icon("archive")}</button>
@@ -210,7 +211,7 @@ async function renderProjectDb(line, name) {
     }
     line.innerHTML = db.exists
       ? `${title}<span><strong>${esc(db.name)}</strong> <span class="hint">${esc(db.engine)} · ${esc(db.server)} · ${esc(t("user {user} · empty password", { user: db.user }))}</span></span>
-         <button class="btn" type="button" data-pma="${esc(name)}">${icon("database")}<span>${esc(t("Open in phpMyAdmin"))}</span></button>
+         <button class="btn" type="button" data-dbopen="${esc(name)}">${icon("database")}<span>${esc(t("Open the database"))}</span></button>
          <button class="btn btn-quiet" type="button" data-backup="${esc(name)}">${esc(t("Back up"))}</button>
          <button class="btn btn-danger" type="button" data-db-drop="${esc(name)}">${esc(t("Delete"))}</button>`
       : `${title}<span class="hint">${esc(t("{name} does not exist.", { name: db.name }))}</span>
@@ -264,6 +265,8 @@ async function refreshOverview() {
   document.querySelector('[data-tool="bash"]:not([data-project])').hidden = !overview.tools.bash;
   document.querySelector('[data-tool="code"]:not([data-project])').hidden = !overview.tools.code;
   renderCron();
+  const admins = [["", t("None")], ["phpmyadmin", "phpMyAdmin"], ["adminer", "Adminer"], ["heidisql", "HeidiSQL"], ["dbeaver", "DBeaver"]];
+  $("s-dbadmin").innerHTML = admins.map(([id, label]) => `<option value="${id}"${id === (overview.settings.dbadmin || "") ? " selected" : ""}>${esc(label)}</option>`).join("");
   if ($("new-form").hidden) {
     $("new-php").innerHTML = phpOptions(overview.settings.php);
     updateNewForm();
@@ -305,7 +308,9 @@ document.addEventListener("click", async (event) => {
   if (el.tagName === "A") event.preventDefault();
   const d = el.dataset;
   try {
-    if (d.pma !== undefined) await run(el, "open_pma", { name: d.pma || null }, t("Opening phpMyAdmin…"));
+    if (d.dbopen !== undefined) await openDatabase(el, d.dbopen);
+    else if (d.dbadmin !== undefined) { await run(el, "set_dbadmin", { id: d.dbadmin }); refreshComponents(); }
+    else if (d.dbsite) await invoke("open", { target: "dbadmin-site", name: d.dbsite });
     else if (d.deploy) await openDeploy(d.deploy, false);
     else if (d.deployClone !== undefined) await openDeploy("", true);
     else if (d.tool) await invoke("open_tool", { tool: d.tool, name: d.project || null });
@@ -321,7 +326,16 @@ document.addEventListener("click", async (event) => {
     else if (d.backup) { await run(el, "backup_project", { name: d.backup }, t("Backing up {name}…", { name: d.backup })); refreshOverview(); }
     else if (d.restore) { await run(el, "restore", { zip: d.restore }, t("Restoring…")); refreshOverview(); }
     else if (d.action === "backup-dbs") { await run(el, "backup_databases", {}, t("Backing up the databases…")); refreshOverview(); }
-    else if (d.install) { await run(el, "install_component", { id: d.id, folder: d.install }, t("Downloading and verifying {name}…", { name: d.install })); refreshComponents(); }
+    else if (d.install) {
+      await run(el, "install_component", { id: d.id, folder: d.install }, t("Downloading and verifying {name}…", { name: d.install }));
+      // A database manager is served by the web server: apply the config, and pick it if none is chosen.
+      if (["phpmyadmin", "adminer"].includes(d.id)) {
+        if (!overview.settings.dbadmin) await run(null, "set_dbadmin", { id: d.id });
+        if (phase === "running") await run(null, "apply_configs", {});
+        await refreshOverview();
+      }
+      refreshComponents();
+    }
     else if (d.use !== undefined) { await run(el, "set_service", { service: d.id, version: d.use }); say(d.use ? t("{name} selected.", { name: d.use }) : t("Switched off."), "ok"); refreshComponents(); }
     else if (d.remove) { await run(el, "remove_component", { id: d.id, folder: d.remove }, t("Removing {name}…", { name: d.remove })); refreshComponents(); }
     else if (d.action === "refresh-catalog") { await run(el, "refresh_catalog", {}, t("Downloading the catalog…")); refreshComponents(); }
@@ -689,6 +703,52 @@ listen("deploy-progress", (e) => {
 // No closing with Esc during a transfer.
 $("deploy-dialog").addEventListener("cancel", (e) => { if (!$("dp-progress").hidden) e.preventDefault(); });
 
+// ---------- Database manager ----------
+
+/** Opens the chosen manager; with none chosen, shows where to choose one. */
+async function openDatabase(button, project) {
+  if (!overview.settings.dbadmin) {
+    selectTab($("tab-components"));
+    await refreshComponents();
+    document.getElementById("comp-dbadmin")?.scrollIntoView({ block: "start" });
+    say(t("Choose a database manager first: download phpMyAdmin or Adminer, or pick HeidiSQL or DBeaver."), "error");
+    return;
+  }
+  await run(button, "open_db", { name: project || null });
+}
+
+function renderDbAdmins(list, chosen) {
+  return `<section class="comp-group" id="comp-dbadmin"><h3>${esc(t("Database manager"))}</h3>
+    <p class="hint">${esc(t("Opened by the database buttons. You can change it at any time."))}</p>
+    ${list.map((m) => {
+      const use = m.installed && !m.selected ? `<button class="btn" type="button" data-dbadmin="${esc(m.id)}">${esc(t("Use"))}</button>` : "";
+      const off = m.selected ? `<button class="btn btn-quiet" type="button" data-dbadmin="">${esc(t("Stop using"))}</button>` : "";
+      const get = m.kind === "desktop" && !m.installed ? `<button class="btn btn-quiet" type="button" data-dbsite="${esc(m.id)}">${icon("external")}${esc(t("Get it"))}</button>` : "";
+      const state = m.selected ? t("In use") : m.installed ? t("Ready") : m.kind === "web" ? t("Not downloaded") : t("Not installed");
+      const where = m.kind === "web" ? `localhost/${m.id}` : t("Desktop program");
+      const versions = m.kind === "web" ? (window.__catalog.components.find((c) => c.id === m.id)?.versions || []).map((v) =>
+        `<li><span class="comp-ver">${esc(v.version)}<small>${v.installed ? esc(t("installed")) : ""}</small></span><span class="comp-actions">${!v.installed
+          ? `<button class="btn" type="button" data-id="${esc(m.id)}" data-install="${esc(v.folder)}">${esc(t("Download"))}</button>`
+          : v.local ? "" : `<button class="btn btn-quiet" type="button" data-id="${esc(m.id)}" data-remove="${esc(v.folder)}">${esc(t("Remove"))}</button>`}</span></li>`).join("") : "";
+      return `<div class="comp"><div class="comp-head"><span><span class="comp-name">${esc(m.name)}</span>
+        <span class="comp-state" data-on="${m.selected}">${esc(state)} · ${esc(where)}</span></span><span class="row">${use}${off}${get}</span></div>
+        ${versions ? `<ul class="comp-rows">${versions}</ul>` : ""}</div>`;
+    }).join("")}</section>`;
+}
+
+$("s-dbadmin").addEventListener("change", async (event) => {
+  try { await run(null, "set_dbadmin", { id: event.target.value }); refreshOverview(); } catch { refreshOverview(); }
+});
+
+$("dbpass-show").addEventListener("change", (e) => { $("dbpass").type = e.target.checked ? "text" : "password"; });
+$("dbpass-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  try {
+    await run(event.submitter, "set_db_password", { password: $("dbpass").value }, t("Changing the password…"));
+    refreshOverview();
+  } catch { /* message shown */ }
+});
+
 // ---------- Port doctor ----------
 
 const PORT_NAMES = {
@@ -784,7 +844,7 @@ document.addEventListener("visibilitychange", watchLogs);
 
 // ---------- Components ----------
 
-const GROUPS = [["web", "Web server"], ["php", "PHP"], ["database", "Database"], ["cache", "Cache"], ["mail", "Mail"], ["runtime", "Runtimes"]];
+const GROUPS = [["web", "Web server"], ["php", "PHP"], ["database", "Database"], ["dbadmin", "Database manager"], ["cache", "Cache"], ["mail", "Mail"], ["runtime", "Runtimes"]];
 // Listed so lang/en.json picks them up; GROUPS holds the English keys.
 void [t("Web server"), t("Database"), t("Cache"), t("Mail"), t("Runtimes")];
 
@@ -794,7 +854,9 @@ async function refreshComponents() {
   band.hidden = !catalog.updates.length;
   band.innerHTML = `<span>${esc(t("Patch releases are available:"))}</span><span class="row">${catalog.updates.map((u) =>
     `<button class="btn" type="button" data-id="${esc(u.id)}" data-update="${esc(u.newFolder)}" data-old="${esc(u.folder)}">${esc(u.name)} ${esc(u.from)} → ${esc(u.to)}</button>`).join("")}</span>`;
+  window.__catalog = catalog;
   $("components").innerHTML = GROUPS.map(([kind, title]) => {
+    if (kind === "dbadmin") return renderDbAdmins(catalog.dbadmins, catalog.dbadmin);
     const comps = catalog.components.filter((c) => c.kind === kind);
     if (!comps.length) return "";
     return `<section class="comp-group"><h3>${esc(t(title))}</h3>${comps.map((c) => renderComponent(c, catalog.web)).join("")}</section>`;
@@ -842,6 +904,18 @@ const CONF_HELP = {
   "date.timezone": "Default time zone for date functions (e.g. UTC, Europe/Istanbul).",
   display_errors: "Show PHP errors in the page (On) or only in the log (Off).",
   max_connections: "Maximum number of simultaneous client connections.",
+  shared_buffers: "Memory PostgreSQL uses for its cache (e.g. 128MB, 1GB).",
+  work_mem: "Memory per sort or hash operation before it spills to disk.",
+  timezone: "The server's time zone (e.g. UTC, Europe/Istanbul).",
+  maxmemory: "Memory limit (e.g. 256mb); 0 means no limit.",
+  "maxmemory-policy": "What to evict at the limit: noeviction, allkeys-lru, volatile-lru…",
+  databases: "Number of databases (SELECT 0…n-1).",
+  appendonly: "Write every change to disk (yes) or only snapshots (no).",
+  memory: "Memory for items, in megabytes.",
+  connections: "Maximum simultaneous connections.",
+  item_size: "Largest item (e.g. 1m, 4m).",
+  threads: "Worker threads.",
+  max: "Messages kept; older ones are deleted (0 keeps all).",
   innodb_buffer_pool_size: "Memory InnoDB uses to cache tables and indexes; the most important MySQL setting.",
   max_allowed_packet: "Largest single query or row; raise it for big imports.",
   wait_timeout: "Seconds an idle connection stays open.",
@@ -854,6 +928,11 @@ const CONF_HELP = {
   LimitRequestBody: "Largest request body in bytes (uploads); 0 means no limit.",
 };
 // Listed so lang/en.json picks them up; CONF_HELP holds the English keys.
+void [t("Memory PostgreSQL uses for its cache (e.g. 128MB, 1GB)."), t("Memory per sort or hash operation before it spills to disk."),
+  t("The server's time zone (e.g. UTC, Europe/Istanbul)."), t("Memory limit (e.g. 256mb); 0 means no limit."),
+  t("What to evict at the limit: noeviction, allkeys-lru, volatile-lru…"), t("Number of databases (SELECT 0…n-1)."),
+  t("Write every change to disk (yes) or only snapshots (no)."), t("Memory for items, in megabytes."), t("Maximum simultaneous connections."),
+  t("Largest item (e.g. 1m, 4m)."), t("Worker threads."), t("Messages kept; older ones are deleted (0 keeps all).")];
 void [t("Sets the maximum amount of memory that a script is allowed to allocate."), t("Sets the maximum time in seconds a script is allowed to run before it is terminated."),
   t("Sets the maximum time in seconds a script is allowed to parse input data, like POST and GET."), t("Sets the limit of the number of inputs for posting forms."),
   t("Maximum size of POST data that PHP will accept."), t("The maximum size of an uploaded file."), t("Default time zone for date functions (e.g. UTC, Europe/Istanbul)."),
@@ -882,7 +961,12 @@ async function refreshConfig() {
       <span class="hint">${esc(t(CONF_HELP[f.key] || ""))} ${esc(t("Default: {value}", { value: f.default }))}</span>
     </label>`).join("");
   $("conf-extra").value = data.extra;
-  $("conf-extra").placeholder = { php: "opcache.enable = 1", mysql: "slow_query_log = 1", nginx: "proxy_buffer_size 16k;", apache: "LogLevel info" }[kind];
+  $("conf-extra").placeholder = {
+    php: "opcache.enable = 1", mysql: "slow_query_log = 1", nginx: "proxy_buffer_size 16k;", apache: "LogLevel info",
+    postgresql: "log_min_duration_statement = 500", redis: "notify-keyspace-events Ex", memcached: "-v", mailpit: "--max-age 7d",
+  }[kind];
+  $("dbpass-form").hidden = kind !== "mysql";
+  if (kind === "mysql") $("dbpass").value = overview.settings.db_password || "";
 }
 
 const reportError = (e) => say(String(e), "error");

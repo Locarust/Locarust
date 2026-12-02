@@ -6,6 +6,7 @@ mod apps;
 mod backup;
 mod cache;
 mod catalog;
+mod dbadmin;
 mod deploy;
 mod core;
 mod mysql;
@@ -350,6 +351,8 @@ fn components(state: tauri::State<'_, AppState>) -> Value {
             c["optional"] = SERVICES.iter().any(|(s, o)| *s == id && *o).into();
         }
     }
+    catalog["dbadmins"] = dbadmin::list(&state.home, &settings).into();
+    catalog["dbadmin"] = settings.dbadmin.clone().into();
     catalog["web"] = settings.web.into();
     catalog
 }
@@ -363,7 +366,8 @@ async fn install_component(app: AppHandle, id: String, folder: String) -> Res<St
     .await?;
     // The first installed version is used right away (optional services are switched on too).
     let state = app.state::<AppState>();
-    let unset = state.lock().settings.version(&id).is_empty();
+    // (Database managers are chosen separately: Components → Database manager.)
+    let unset = SERVICES.iter().any(|(s, _)| *s == id) && state.lock().settings.version(&id).is_empty();
     if unset {
         select_version(&app, &id, &folder)?;
     } else {
@@ -666,35 +670,60 @@ async fn deploy_clone(app: AppHandle, name: String, remote: deploy::Remote, pass
     result
 }
 
-// ---------- phpMyAdmin ----------
+// ---------- database manager and root password ----------
 
-/// http(s)://localhost[:port]/phpmyadmin/
-fn pma_url(s: &Settings) -> String {
-    match (s.ssl, s.port, s.https_port) {
-        (true, _, 443) => "https://localhost/phpmyadmin/".into(),
-        (true, _, p) => format!("https://localhost:{p}/phpmyadmin/"),
-        (false, 80, _) => "http://localhost/phpmyadmin/".into(),
-        (false, p, _) => format!("http://localhost:{p}/phpmyadmin/"),
-    }
-}
-
-/// Opens the built-in phpMyAdmin (downloading it the first time), on a project's database when named.
+/// Opens the chosen database manager, on the project's database when a project is named.
 #[tauri::command]
-async fn open_pma(app: AppHandle, name: Option<String>) -> Res<String> {
-    let emitter = app.clone();
-    exclusive(&app, move |state| {
+async fn open_db(app: AppHandle, name: Option<String>) -> Res<String> {
+    blocking(&app, move |state| {
         let s = state.lock().settings.clone();
         if s.mysql.is_empty() || state.db().is_none() {
             return Err(t!("Start the services for database tasks (MySQL/MariaDB must be on)."));
         }
-        let progress = |_: Option<u64>, text: String| notice(&emitter, text);
-        apps::ensure_pma(&state.home, s.db_port, &progress)?;
-        let mut url = pma_url(&s);
-        if let Some(n) = name.filter(|n| valid_name(n)) {
-            url.push_str(&format!("index.php?route=/database/structure&db={}", mysql::db_name(&n)));
-        }
-        std::process::Command::new("explorer").arg(&url).spawn().map_err(|e| e.to_string())?;
-        Ok(t!("phpMyAdmin is at {url}", url = pma_url(&s)))
+        let database = name.filter(|n| valid_name(n)).map(|n| mysql::db_name(&n));
+        dbadmin::open(&state.home, &s, database.as_deref())
+    })
+    .await
+}
+
+/// Chooses the database manager ("" = none). A web one must be downloaded first.
+#[tauri::command]
+fn set_dbadmin(app: AppHandle, state: tauri::State<'_, AppState>, id: String) -> Res<String> {
+    if !id.is_empty() && !DB_ADMINS.contains(&id.as_str()) {
+        return Err(t!("Unknown database manager."));
+    }
+    let mut inner = state.lock();
+    inner.settings.dbadmin = id.clone();
+    inner.settings.save(&state.home)?;
+    drop(inner);
+    changed(&app);
+    Ok(if id.is_empty() { t!("No database manager selected.") } else { t!("{name} opens your databases.", name = dbadmin::name(&id)) })
+}
+
+/// Changes root's password on the running MySQL/MariaDB and everywhere Locarust uses it.
+#[tauri::command]
+async fn set_db_password(app: AppHandle, password: String) -> Res<String> {
+    if !valid_db_password(&password) {
+        return Err(t!("The password may not contain spaces, quotes, backslashes or |."));
+    }
+    exclusive(&app, move |state| {
+        let db = state.db().ok_or_else(|| t!("Start the services for database tasks (MySQL/MariaDB must be on)."))?;
+        db.set_password(&password)?;
+        let settings = {
+            let mut inner = state.lock();
+            inner.settings.db_password = password.clone();
+            if let Some(stack) = inner.stack.as_mut() {
+                stack.set_db_password(&password);
+            }
+            inner.settings.clone()
+        };
+        settings.save(&state.home)?;
+        dbadmin::sync(&state.home, &settings)?;
+        Ok(if password.is_empty() {
+            t!("The root password was removed.")
+        } else {
+            t!("The root password was changed. Projects that connect as root (wp-config.php, .env) need the new password.")
+        })
     })
     .await
 }
@@ -1072,7 +1101,7 @@ async fn set_php_extension(app: AppHandle, name: String, on: bool) -> Res<String
 fn conf_section_ok(home: &std::path::Path, section: &str) -> bool {
     match section.split_once(':') {
         Some(("php", folder)) => versions(home, "php").iter().any(|v| v == folder),
-        None => matches!(section, "mysql" | "nginx" | "apache"),
+        None => CONF_SECTIONS.contains(&section),
         _ => false,
     }
 }
@@ -1334,9 +1363,10 @@ fn open(state: tauri::State<'_, AppState>, target: String, name: Option<String>)
         ("community", _) => format!("{GITHUB_URL}/discussions").into(),
         ("issues", _) => format!("{GITHUB_URL}/issues/new").into(),
         ("translate", _) => format!("{GITHUB_URL}/tree/main/lang").into(),
+        ("dbadmin-site", Some(id)) if !dbadmin::website(&id).is_empty() => dbadmin::website(&id).into(),
         _ => return Err(t!("Unknown target.")),
     };
-    std::process::Command::new("explorer").arg(arg).spawn().map(|_| ()).map_err(|e| e.to_string())
+    win::shell_open(&arg.to_string_lossy())
 }
 
 // ---------- languages ----------
@@ -1560,7 +1590,12 @@ fn main() {
     }
     let in_tray = args.iter().any(|a| a == "--tray");
     let home = home();
-    let settings = Settings::load(&home);
+    let mut settings = Settings::load(&home);
+    // 0.6.2 downloaded phpMyAdmin to apps\phpmyadmin: it becomes the component, chosen as before.
+    if dbadmin::migrate(&home) && settings.dbadmin.is_empty() {
+        settings.dbadmin = "phpmyadmin".into();
+        let _ = settings.save(&home);
+    }
     let autostart = settings.autostart;
     i18n::set(&home, &settings.lang);
 
@@ -1583,7 +1618,8 @@ fn main() {
             quick_app, templates, template_versions, backup_project, backup_databases, restore, fix_hosts, open, check_update, install_update,
             languages, translations, set_language, conf, set_conf, delete_project, clear_cache, apps, new_password, install_app, save_credentials,
             port_doctor, logs, log_tail, save_cron,
-            deploy_info, deploy_save, deploy_forget, deploy_status, deploy_publish, deploy_download, deploy_clone, open_pma
+            deploy_info, deploy_save, deploy_forget, deploy_status, deploy_publish, deploy_download, deploy_clone, open_db,
+            set_dbadmin, set_db_password
         ])
         .on_window_event(|window, event| {
             // The close button hides to the tray; quitting is in the tray menu.
@@ -1618,15 +1654,6 @@ fn main() {
                         alert(&handle, e);
                     }
                 }
-                // localhost/phpmyadmin works out of the box: the built-in copy is fetched once in the background.
-                let _ = blocking(&handle, |state| {
-                    let s = state.lock().settings.clone();
-                    if !s.mysql.is_empty() {
-                        apps::ensure_pma(&state.home, s.db_port, &|_, _| {})?;
-                    }
-                    Ok(())
-                })
-                .await;
                 // At start, then every hour while Locarust stays open in the tray (it can run for days).
                 // Each new version is announced once; the band button stays until it is installed.
                 let mut announced = String::new();

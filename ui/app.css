@@ -500,3 +500,5 @@ legend { padding: 0; margin-bottom: 8px; font-size: 13px; font-weight: 650; }
 .dp-actions { justify-content: flex-end; }
 .dp-item input { accent-color: var(--rust); }
 .creds-wide { grid-column: 1 / -1; margin: 0 0 4px; }
+#dbpass { width: 240px; }
+.dbpass { margin: 0 0 18px; }

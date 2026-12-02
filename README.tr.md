@@ -16,7 +16,7 @@ Paket **nginx**, **PHP** ve **MySQL 8.4** ile gelir. Apache, diğer PHP sürüml
 - **Proje başına PHP:** her proje kendi PHP sürümüyle, yan yana çalışabilir.
 - **Otomatik siteler:** `www` altındaki her klasör `http://<klasör>.slw` adresinde açılır (yerel HTTPS açıksa `https://` ile de). `public` klasörü varsa (Laravel, Symfony) site kökü odur.
 - **Hızlı uygulama:** WordPress, Laravel, Symfony, Drupal, CodeIgniter ve CakePHP. Çatının sürümünü ve PHP sürümünü siz seçersiniz; indirme ve Composer kurulumu ilerleme çubuğuyla izlenir. Veritabanı ve ayar dosyası hazırlanır.
-- **Uygulamalar:** WordPress, Joomla, MediaWiki, Drupal, CPalius, phpBB, MyBB, phpMyAdmin ve Adminer, Softaculous gibi tek seferde kurulur: kendi projesi, veritabanı ve yönetici hesabıyla; bilgiler kurulum sonunda gösterilir. Liste [`apps.json`](apps.json) dosyasında.
+- **Uygulamalar:** WordPress, Joomla, MediaWiki, Drupal, CPalius, phpBB ve MyBB, Softaculous gibi tek seferde kurulur: kendi projesi, veritabanı ve yönetici hesabıyla; bilgiler kurulum sonunda gösterilir. Liste [`apps.json`](apps.json) dosyasında.
 - **Yapılandırma:** php.ini (PHP sürümü başına), MySQL, nginx ve Apache'nin temel ayarları bir formda; ayrıca serbest ek ayarlar.
 - **PHP eklentileri:** paketle gelen eklentiler açılıp kapatılır; isteğe bağlı ionCube Loader.
 - **İndirme deposu:** indirilen her bileşen, uygulama ve Composer paketi saklanır ve özetiyle doğrulanarak yeniden kullanılır.

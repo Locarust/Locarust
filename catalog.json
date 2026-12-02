@@ -75,6 +75,18 @@
         { "version": "1.27.4", "folder": "go1.27.4", "default": true, "url": "https://go.dev/dl/go1.27.4.windows-amd64.zip", "sha256": "178ab98950ac69ab25069307dc6ade79f3816e414cce95b4da166a115cde1e7e" },
         { "version": "1.26.11", "folder": "go1.26.11", "url": "https://go.dev/dl/go1.26.11.windows-amd64.zip", "sha256": "71ae086f0137e665f855a811cc119152b6a783e0bbc1b906e709f46d80141eb0" }
       ]
+    },
+    {
+      "id": "phpmyadmin", "name": "phpMyAdmin", "kind": "dbadmin",
+      "versions": [
+        { "version": "5.2.3", "folder": "phpMyAdmin-5.2.3-all-languages", "default": true, "url": "https://files.phpmyadmin.net/phpMyAdmin/5.2.3/phpMyAdmin-5.2.3-all-languages.zip", "sha256": "2d2e13c735366d318425c78e4ee2cc8fc648d77faba3ddea2cd516e43885733f" }
+      ]
+    },
+    {
+      "id": "adminer", "name": "Adminer", "kind": "dbadmin",
+      "versions": [
+        { "version": "6.3.1", "folder": "adminer-6.3.1", "default": true, "url": "https://github.com/vrana/adminer/releases/download/v6.3.1/adminer-6.3.1.php", "sha256": "a9aed04e4e68c4e46283804a69ee70cad4fbf23203b46470b760868b2fd9bd76" }
+      ]
     }
   ]
 }

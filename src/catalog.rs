@@ -16,12 +16,21 @@ fn valid(catalog: &Value) -> bool {
     catalog["components"].as_array().is_some_and(|c| !c.is_empty())
 }
 
+/// The downloaded catalog wins, but components it does not know yet (added in a Locarust
+/// update, such as the database managers) come from the embedded one.
 pub fn load(home: &Path) -> Value {
-    let cached = fs::read_to_string(home.join("etc/catalog.json"))
-        .ok()
-        .and_then(|s| serde_json::from_str::<Value>(&s).ok())
-        .filter(valid);
-    cached.unwrap_or_else(|| serde_json::from_str(EMBEDDED).expect("embedded catalog is broken"))
+    let embedded: Value = serde_json::from_str(EMBEDDED).expect("embedded catalog is broken");
+    let Some(mut cached) = fs::read_to_string(home.join("etc/catalog.json")).ok().and_then(|s| serde_json::from_str::<Value>(&s).ok()).filter(valid) else {
+        return embedded;
+    };
+    if let Some(list) = cached["components"].as_array_mut() {
+        for c in embedded["components"].as_array().into_iter().flatten() {
+            if !list.iter().any(|x| x["id"] == c["id"]) {
+                list.push(c.clone());
+            }
+        }
+    }
+    cached
 }
 
 /// Downloads the current catalog from GitHub; keeps the old one if the new one is broken.
@@ -163,9 +172,14 @@ pub fn install(home: &Path, id: &str, folder: &str) -> Result<String, String> {
     let result = (|| {
         let unpacked = work.join("unpacked");
         io(fs::create_dir_all(&unpacked), &unpacked)?;
-        let tar = Command::new(system32("tar.exe")).arg("-x").arg("-f").arg(&zip).arg("-C").arg(&unpacked).output().map_err(|e| format!("tar.exe: {e}"))?;
-        if !tar.status.success() {
-            return Err(t!("Could not unpack the archive: {error}", error = String::from_utf8_lossy(&tar.stderr).trim()));
+        if url.ends_with(".php") {
+            // A single-file program (Adminer): the file is the component.
+            io(fs::copy(&zip, unpacked.join(marker(id))), &unpacked)?;
+        } else {
+            let tar = Command::new(system32("tar.exe")).arg("-x").arg("-f").arg(&zip).arg("-C").arg(&unpacked).output().map_err(|e| format!("tar.exe: {e}"))?;
+            if !tar.status.success() {
+                return Err(t!("Could not unpack the archive: {error}", error = String::from_utf8_lossy(&tar.stderr).trim()));
+            }
         }
         let root = find_root(&unpacked, id).ok_or_else(|| t!("{file} was not found in the archive.", file = marker(id)))?;
         io(fs::create_dir_all(dest.parent().unwrap_or(home)), &dest)?;

@@ -1,6 +1,6 @@
 # Configuration
 
-The **Configuration** tab edits the everyday settings of PHP, MySQL, nginx and Apache without opening a file.
+The **Configuration** tab edits the everyday settings of PHP, MySQL/MariaDB (including the root password), nginx, Apache, PostgreSQL, Redis, Memcached and Mailpit without opening a file.
 
 ![Configuration](https://raw.githubusercontent.com/Megabre/Locarust/main/site/img/config-php.png)
 

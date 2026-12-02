@@ -9,8 +9,6 @@
 | **WordPress** | Web sitesi ve blog platformu | ✔ | WordPress'in kendi kurulumuyla |
 | **Joomla** | Çok dilli içerik yönetim sistemi | ✔ | PHP 8.3 veya üstü ister |
 | **MediaWiki** | Wikipedia'nın wiki yazılımı | ✔ | PHP 8.2 veya üstü ister |
-| **phpMyAdmin** | Tarayıcıda MySQL/MariaDB | — | root olarak kendiliğinden giriş yapar; PHP 8.3 veya altı ister |
-| **Adminer** | Tek dosyalık veritabanı yöneticisi | — | root olarak kendiliğinden giriş yapar |
 | **CPalius** | Symfony 7.4 üzerinde kurumsal uygulama çekirdeği | ✔ | PHP 8.4+; kurulum sihirbazında tamamlanır |
 | **Drupal** | Büyük siteler için esnek CMS | ✔ | PHP 8.3+; kurulum sihirbazında tamamlanır |
 | **phpBB** | Klasik açık kaynak forum | ✔ | PHP 8.4'e kadar; kurulum sihirbazında tamamlanır |
@@ -52,3 +50,5 @@ Uygulama listesi depodaki [`apps.json`](https://github.com/Megabre/Locarust/blob
 
 - **Uygulamalar** yönetici hesabıyla bitmiş uygulamalar kurar.
 - **Hızlı uygulama** (Genel bakış → Yeni proje) Composer ile çatı iskeletleri (Laravel, Symfony, Drupal, CodeIgniter, CakePHP) ve WordPress kurar; sürümü siz seçersiniz. Bkz. [Projeler](Projeler).
+
+phpMyAdmin ve Adminer **Bileşenler → Veritabanı yöneticisi** bölümüne taşındı.

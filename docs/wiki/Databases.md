@@ -28,7 +28,8 @@ A project's database has its name with `-` replaced by `_` (`my-shop` → `my_sh
 
 ## Managing databases
 
-- In the browser: **http://localhost/phpmyadmin** — the built-in phpMyAdmin, signed in automatically (https too when local HTTPS is on). The MySQL plate on Overview and each project's Database line have an **Open in phpMyAdmin** button. Adminer can be added from [Apps](Apps).
+- **Database manager:** choose phpMyAdmin, Adminer, HeidiSQL or DBeaver in **Components → Database manager** (or Settings). phpMyAdmin and Adminer are downloaded once and run at `localhost/phpmyadmin` / `localhost/adminer`, signed in automatically; HeidiSQL and DBeaver are used when installed on your computer. The database icon on the MySQL plate, on each project row and on the project's Database line opens it on that database.
+- **Root password:** Configuration → MySQL → Root password (empty by default).
 - In a terminal: `mysql -u root` / `psql -U postgres` with the [command line](Command-line) shims.
 - Any GUI tool (HeidiSQL, DBeaver, TablePlus…) with the details above.
 

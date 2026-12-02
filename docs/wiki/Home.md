@@ -13,8 +13,8 @@
 | **[Installation](Installation)** | Download, install, first start |
 | **[Quick start](Quick-start)** | Your first site in five minutes |
 | **[Projects](Projects)** | New project, addresses, PHP per project, delete |
-| **[Apps](Apps)** | WordPress, Joomla, MediaWiki, phpMyAdmin, Adminer in one click |
-| **[Configuration](Configuration)** | php.ini, my.ini, nginx and Apache settings |
+| **[Apps](Apps)** | WordPress, Joomla, Drupal, CPalius, phpBB, MyBB… in one click |
+| **[Configuration](Configuration)** | PHP, MySQL, nginx, Apache, PostgreSQL, Redis, Memcached, Mailpit settings |
 | **[Components and PHP extensions](Components-and-PHP-extensions)** | Versions, extensions, ionCube |
 | **[Databases](Databases)** | MySQL, MariaDB, PostgreSQL, Redis, connecting from apps |
 | **[Backups](Backups)** | Project + database backups and restore |

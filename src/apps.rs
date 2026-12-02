@@ -10,7 +10,7 @@ use crate::quickapp::{php_cli, run};
 use crate::update::{curl, system32};
 use serde_json::{json, Value};
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::Command;
 
 const EMBEDDED: &str = include_str!("../apps.json");
@@ -25,7 +25,8 @@ pub fn load(home: &Path) -> Value {
     let (Some(apps), Some(saved)) = (list["apps"].as_array_mut(), saved.as_ref().and_then(|v| v["apps"].as_array())) else {
         return list;
     };
-    for app in saved {
+    // phpMyAdmin and Adminer became components (Components → Database manager).
+    for app in saved.iter().filter(|a| !["phpmyadmin", "adminer"].contains(&a["id"].as_str().unwrap_or_default())) {
         let version = |a: &Value| version_key(a["version"].as_str().unwrap_or_default());
         match apps.iter_mut().find(|a| a["id"] == app["id"]) {
             Some(own) if version(app) > version(own) => *own = app.clone(),
@@ -191,7 +192,7 @@ pub fn install(home: &Path, req: &Request, settings: &Settings, db: Option<&Db>,
         progress(None, t!("Installing {app}…", app = label));
         match installer {
             "wordpress" => {
-                crate::quickapp::wp_config(&dir, &req.name, port)?;
+                crate::quickapp::wp_config(&dir, &req.name, port, &settings.db_password)?;
                 php_script(home, &settings, &php, &dir, WP_INSTALL, &[&dir.to_string_lossy(), &site, &req.title, &req.user, &req.password, &req.email], "wordpress-install", progress)?;
             }
             "joomla" => {
@@ -205,7 +206,7 @@ pub fn install(home: &Path, req: &Request, settings: &Settings, db: Option<&Db>,
                     "--db-type=mysqli".into(),
                     format!("--db-host=127.0.0.1:{port}"),
                     "--db-user=root".into(),
-                    "--db-pass=".into(),
+                    format!("--db-pass={}", settings.db_password),
                     format!("--db-name={database}"),
                     "--db-prefix=jos_".into(),
                     "--db-encryption=0".into(),
@@ -217,31 +218,13 @@ pub fn install(home: &Path, req: &Request, settings: &Settings, db: Option<&Db>,
                 let mut cmd = php_cli(home, &settings, &php)?;
                 cmd.current_dir(&dir).arg("maintenance/run.php").arg("install").args([
                     "--dbtype", "mysql", "--dbserver", &format!("127.0.0.1:{port}"), "--dbname", &database,
-                    "--dbuser", "root", "--dbpass", "", "--server", site.trim_end_matches('/'), "--scriptpath", "",
+                    "--dbuser", "root", "--dbpass", &settings.db_password, "--server", site.trim_end_matches('/'), "--scriptpath", "",
                     "--lang", "en", "--pass", &req.password, &req.title, &req.user,
                 ]);
                 run(home, cmd, "mediawiki install", progress)?;
             }
-            "phpmyadmin" => write_pma_config(&dir, port)?,
             // Installed in the browser by its own setup wizard; the database is ready for it.
             "web" => {}
-            "adminer" => {
-                // Signs in by itself: the login form is answered on the first visit.
-                write(
-                    &dir.join("index.php"),
-                    &format!(
-                        "<?php\n// Written by Locarust: Adminer signed in to Locarust's MySQL as root.\n\
-                         if (!isset($_GET['username']) && empty($_POST)) {{\n\
-                         \x20   $_POST['auth'] = ['driver' => 'server', 'server' => '127.0.0.1:{port}', 'username' => 'root', 'password' => '', 'db' => ''];\n}}\n\
-                         function adminer_object() {{\n\
-                         \x20   class LocarustAdminer extends Adminer\\Adminer {{\n\
-                         \x20       function login($login, $password) {{ return true; }}\n\
-                         \x20   }}\n\
-                         \x20   return new LocarustAdminer;\n}}\n\
-                         include __DIR__ . '/adminer.php';\n"
-                    ),
-                )?;
-            }
             _ => return Err(t!("Unknown template.")),
         }
         Ok(())
@@ -258,7 +241,7 @@ pub fn install(home: &Path, req: &Request, settings: &Settings, db: Option<&Db>,
     let mut creds = json!({
         "app": label, "version": app["version"], "project": req.name, "php": php,
         "url": site, "adminUrl": admin,
-        "dbHost": format!("127.0.0.1:{}", settings.db_port), "dbUser": "root", "dbPassword": "",
+        "dbHost": format!("127.0.0.1:{}", settings.db_port), "dbUser": "root", "dbPassword": settings.db_password,
         "dbName": if needs_db { db_name(&req.name) } else { String::new() },
         "dbPort": settings.db_port,
         "wizard": app["installer"] == "web",
@@ -277,54 +260,6 @@ pub fn install(home: &Path, req: &Request, settings: &Settings, db: Option<&Db>,
 
 /// Extracts the archive and moves its `root` folder (or everything when empty) to `dest`.
 /// A single .php file (Adminer) is copied as adminer.php.
-/// phpMyAdmin's config: signs in to Locarust's MySQL as root (no password, local only).
-fn write_pma_config(dir: &Path, port: u16) -> Result<(), String> {
-    io(fs::create_dir_all(dir.join("tmp")), dir)?;
-    let secret: String = (0..2).map(|_| random_password()).collect();
-    write(
-        &dir.join("config.inc.php"),
-        &format!(
-            "<?php\n// Written by Locarust: signs in to Locarust's MySQL as root (no password).\n\
-             $cfg['blowfish_secret'] = '{secret}';\n$i = 1;\n\
-             $cfg['Servers'][$i]['auth_type'] = 'config';\n$cfg['Servers'][$i]['host'] = '127.0.0.1';\n\
-             $cfg['Servers'][$i]['port'] = '{port}';\n$cfg['Servers'][$i]['user'] = 'root';\n\
-             $cfg['Servers'][$i]['password'] = '';\n$cfg['Servers'][$i]['AllowNoPassword'] = true;\n\
-             $cfg['TempDir'] = __DIR__ . '/tmp';\n$cfg['VersionCheck'] = false;\n"
-        ),
-    )
-}
-
-/// The built-in phpMyAdmin served at http://localhost/phpmyadmin (not a project).
-pub fn pma_dir(home: &Path) -> PathBuf {
-    home.join("apps/phpmyadmin")
-}
-
-/// Downloads the built-in phpMyAdmin once (the catalog's verified copy).
-pub fn ensure_pma(home: &Path, port: u16, progress: Progress) -> Result<PathBuf, String> {
-    let dir = pma_dir(home);
-    if !dir.join("index.php").is_file() {
-        let app = load(home)["apps"].as_array().into_iter().flatten().find(|a| a["id"] == "phpmyadmin").cloned().ok_or_else(|| t!("Unknown template."))?;
-        let url = app["url"].as_str().unwrap_or_default();
-        let sha = app["sha256"].as_str().filter(|s| s.len() == 64).ok_or_else(|| t!("The catalog has no SHA-256 for it; not installed, for safety."))?;
-        let file = cache::fetch(home, url, &format!("app-phpmyadmin-{}", cache::file_name(url)), Some(sha), "phpMyAdmin", progress)?;
-        let _ = fs::remove_dir_all(&dir);
-        io(fs::create_dir_all(home.join("apps")), &home.join("apps"))?;
-        unpack(home, &file, app["root"].as_str().unwrap_or_default(), &dir, progress)?;
-    }
-    sync_pma_config(home, port)?;
-    Ok(dir)
-}
-
-/// Keeps the built-in phpMyAdmin pointed at the current MySQL port (called on every start).
-pub fn sync_pma_config(home: &Path, port: u16) -> Result<(), String> {
-    let dir = pma_dir(home);
-    if !dir.join("index.php").is_file() {
-        return Ok(());
-    }
-    let current = fs::read_to_string(dir.join("config.inc.php")).unwrap_or_default();
-    if current.contains(&format!("['port'] = '{port}';")) { Ok(()) } else { write_pma_config(&dir, port) }
-}
-
 fn unpack(home: &Path, file: &Path, root: &str, dest: &Path, progress: Progress) -> Result<(), String> {
     if file.extension().is_some_and(|x| x == "php") {
         io(fs::create_dir_all(dest), dest)?;
@@ -410,7 +345,7 @@ Host: {host}
         let stack = Stack::start(&home, &s).unwrap();
         let db = stack.db.clone();
         let mut failures = Vec::new();
-        for id in ["wordpress", "joomla", "mediawiki", "phpmyadmin", "adminer", "cpalius", "drupal", "phpbb", "mybb"] {
+        for id in ["wordpress", "joomla", "mediawiki", "cpalius", "drupal", "phpbb", "mybb"] {
             let req = Request {
                 app: id.into(),
                 name: format!("app-{id}-{}", std::process::id()),
