@@ -55,6 +55,50 @@
         "en": "A single-file database manager for MySQL, MariaDB and PostgreSQL. Signs in automatically.",
         "tr": "MySQL, MariaDB ve PostgreSQL için tek dosyalık veritabanı yöneticisi. Kendiliğinden giriş yapar."
       }
+    },
+    {
+      "id": "cpalius", "name": "CPalius", "category": "CMS", "version": "2.2.74",
+      "url": "https://github.com/CPalius/CPalius-Core/archive/refs/tags/v2.2.74.zip",
+      "sha256": "034fa67ce55b4b9de9a70bc44ff2bd2e56c692dfe746cdb602ee28f12901df4e",
+      "root": "CPalius-Core-2.2.74", "installer": "web", "db": true, "admin": "/", "php_min": "8.4",
+      "home": "https://www.cpalius.com",
+      "description": {
+        "en": "Enterprise application core on Symfony 7.4: users, roles, media, an admin panel and modules (blog, forum and more).",
+        "tr": "Symfony 7.4 üzerinde kurumsal uygulama çekirdeği: kullanıcılar, roller, medya, yönetim paneli ve modüller (blog, forum ve daha fazlası)."
+      }
+    },
+    {
+      "id": "drupal", "name": "Drupal", "category": "CMS", "version": "11.4.14",
+      "url": "https://ftp.drupal.org/files/projects/drupal-11.4.14.zip",
+      "sha256": "a8eee2434dcb18daa34400502a8aac652a383b41fe4bbbb1e99476b8960e4d05",
+      "root": "drupal-11.4.14", "installer": "web", "db": true, "admin": "/core/install.php", "php_min": "8.3",
+      "home": "https://www.drupal.org",
+      "description": {
+        "en": "A flexible CMS for large sites, with content types, views and thousands of modules.",
+        "tr": "İçerik türleri, görünümler ve binlerce modülle büyük siteler için esnek bir CMS."
+      }
+    },
+    {
+      "id": "phpbb", "name": "phpBB", "category": "Forum", "version": "3.3.19",
+      "url": "https://download.phpbb.com/pub/release/3.3/3.3.19/phpBB-3.3.19.zip",
+      "sha256": "1530e5cabf7ecc9ecfaed3fa13da79f9e8a514623beafababc8800b5ce966de9",
+      "root": "phpBB3", "installer": "web", "db": true, "admin": "/install/", "php_max": "8.4",
+      "home": "https://www.phpbb.com",
+      "description": {
+        "en": "The classic open-source forum: boards, topics, private messages, permissions and extensions.",
+        "tr": "Klasik açık kaynak forum: bölümler, konular, özel mesajlar, izinler ve eklentiler."
+      }
+    },
+    {
+      "id": "mybb", "name": "MyBB", "category": "Forum", "version": "1.8.41",
+      "url": "https://github.com/mybb/mybb/releases/download/mybb_1841/mybb_1841.zip",
+      "sha256": "48cc76e9e1146ea052756575991f43f51a634f125eea06d05ce9041b03eedeaa",
+      "root": "Upload", "installer": "web", "db": true, "admin": "/install/", "php_max": "8.4",
+      "home": "https://mybb.com",
+      "description": {
+        "en": "A free, easy forum with themes, plugins and a friendly admin panel.",
+        "tr": "Temalar, eklentiler ve kolay bir yönetim paneliyle ücretsiz, basit bir forum."
+      }
     }
   ]
 }

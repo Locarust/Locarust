@@ -666,6 +666,39 @@ async fn deploy_clone(app: AppHandle, name: String, remote: deploy::Remote, pass
     result
 }
 
+// ---------- phpMyAdmin ----------
+
+/// http(s)://localhost[:port]/phpmyadmin/
+fn pma_url(s: &Settings) -> String {
+    match (s.ssl, s.port, s.https_port) {
+        (true, _, 443) => "https://localhost/phpmyadmin/".into(),
+        (true, _, p) => format!("https://localhost:{p}/phpmyadmin/"),
+        (false, 80, _) => "http://localhost/phpmyadmin/".into(),
+        (false, p, _) => format!("http://localhost:{p}/phpmyadmin/"),
+    }
+}
+
+/// Opens the built-in phpMyAdmin (downloading it the first time), on a project's database when named.
+#[tauri::command]
+async fn open_pma(app: AppHandle, name: Option<String>) -> Res<String> {
+    let emitter = app.clone();
+    exclusive(&app, move |state| {
+        let s = state.lock().settings.clone();
+        if s.mysql.is_empty() || state.db().is_none() {
+            return Err(t!("Start the services for database tasks (MySQL/MariaDB must be on)."));
+        }
+        let progress = |_: Option<u64>, text: String| notice(&emitter, text);
+        apps::ensure_pma(&state.home, s.db_port, &progress)?;
+        let mut url = pma_url(&s);
+        if let Some(n) = name.filter(|n| valid_name(n)) {
+            url.push_str(&format!("index.php?route=/database/structure&db={}", mysql::db_name(&n)));
+        }
+        std::process::Command::new("explorer").arg(&url).spawn().map_err(|e| e.to_string())?;
+        Ok(t!("phpMyAdmin is at {url}", url = pma_url(&s)))
+    })
+    .await
+}
+
 // ---------- port doctor ----------
 
 /// Every port Locarust needs with the settings now: free, held by Locarust, or held by another
@@ -1550,7 +1583,7 @@ fn main() {
             quick_app, templates, template_versions, backup_project, backup_databases, restore, fix_hosts, open, check_update, install_update,
             languages, translations, set_language, conf, set_conf, delete_project, clear_cache, apps, new_password, install_app, save_credentials,
             port_doctor, logs, log_tail, save_cron,
-            deploy_info, deploy_save, deploy_forget, deploy_status, deploy_publish, deploy_download, deploy_clone
+            deploy_info, deploy_save, deploy_forget, deploy_status, deploy_publish, deploy_download, deploy_clone, open_pma
         ])
         .on_window_event(|window, event| {
             // The close button hides to the tray; quitting is in the tray menu.
@@ -1585,6 +1618,15 @@ fn main() {
                         alert(&handle, e);
                     }
                 }
+                // localhost/phpmyadmin works out of the box: the built-in copy is fetched once in the background.
+                let _ = blocking(&handle, |state| {
+                    let s = state.lock().settings.clone();
+                    if !s.mysql.is_empty() {
+                        apps::ensure_pma(&state.home, s.db_port, &|_, _| {})?;
+                    }
+                    Ok(())
+                })
+                .await;
                 // At start, then every hour while Locarust stays open in the tray (it can run for days).
                 // Each new version is announced once; the band button stays until it is installed.
                 let mut announced = String::new();
@@ -1600,6 +1642,7 @@ fn main() {
                     // Patch releases of installed components (PHP 8.4.27 -> 8.4.28), from a fresh catalog.
                     let found = blocking(&handle, |state| {
                         let _ = catalog::refresh(&state.home);
+                        let _ = apps::refresh(&state.home);
                         Ok(catalog::updates(&state.home))
                     })
                     .await

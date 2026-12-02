@@ -11,6 +11,12 @@ The **Apps** tab installs complete web applications in one go, each in its own p
 | **MediaWiki** | The wiki behind Wikipedia | ✔ | Needs PHP 8.2 or newer |
 | **phpMyAdmin** | MySQL/MariaDB in the browser | — | Signs in as root automatically; needs PHP 8.3 or older |
 | **Adminer** | Single-file database manager | — | Signs in as root automatically |
+| **CPalius** | Enterprise application core on Symfony 7.4 | ✔ | PHP 8.4+; finish in its setup wizard |
+| **Drupal** | Flexible CMS for large sites | ✔ | PHP 8.3+; finish in its setup wizard |
+| **phpBB** | Classic open-source forum | ✔ | Up to PHP 8.4; finish in its setup wizard |
+| **MyBB** | Simple free forum | ✔ | Up to PHP 8.4; finish in its setup wizard |
+
+Apps marked *setup wizard* are unpacked and get their database; the dialog shows the values to enter (server 127.0.0.1, the MySQL port, user root, empty password) and opens the wizard.
 
 ## Install an app
 

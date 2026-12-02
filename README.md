@@ -18,7 +18,7 @@ The installer ships **nginx**, **PHP** and **MySQL 8.4**. Everything else (Apach
 - **Per-project PHP:** each project can run on its own PHP version, side by side.
 - **Automatic sites:** every folder in `www` opens at `http://<folder>.slw` (and `https://` with local HTTPS on). A `public` folder (Laravel, Symfony) becomes the document root.
 - **Quick app:** WordPress, Laravel, Symfony, Drupal, CodeIgniter and CakePHP. You pick the framework version and the PHP version; a progress bar follows the download and Composer install. The database and config file are prepared for you.
-- **Apps:** WordPress, Joomla, MediaWiki, phpMyAdmin and Adminer installed in one go, Softaculous style: own project, database and administrator account, with the credentials shown at the end. The list lives in [`apps.json`](apps.json).
+- **Apps:** WordPress, Joomla, MediaWiki, Drupal, CPalius, phpBB, MyBB, phpMyAdmin and Adminer installed in one go, Softaculous style: own project, database and administrator account, with the credentials shown at the end. The list lives in [`apps.json`](apps.json).
 - **Configuration:** the everyday php.ini (per PHP version), MySQL, nginx and Apache settings in a form, plus free extra directives.
 - **PHP extensions:** switch bundled extensions on and off, plus the optional ionCube Loader.
 - **Download cache:** every downloaded component, app and Composer package is kept and reused, verified against its checksum.

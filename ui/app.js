@@ -81,6 +81,7 @@ async function refreshServices() {
     const restartLabel = s.paused ? t("Start") : t("Restart");
     const actions = running ? `<span class="plate-actions">
         <button class="icon-btn" type="button" data-svc="restart" data-name="${esc(s.id)}" title="${esc(restartLabel)}" aria-label="${esc(`${restartLabel}: ${s.name}`)}">${icon(s.paused ? "power" : "refresh")}</button>
+        ${s.id === "MySQL" && !s.paused ? `<button class="icon-btn" type="button" data-pma="" title="phpMyAdmin" aria-label="phpMyAdmin">${icon("database")}</button>` : ""}
         ${s.id === "Mailpit" && !s.paused ? `<button class="icon-btn" type="button" data-open="mailpit" title="${esc(t("Open the inbox"))}" aria-label="${esc(t("Open the inbox"))}">${icon("mail")}</button>` : ""}
         ${s.stoppable && !s.paused ? `<button class="icon-btn" type="button" data-svc="stop" data-name="${esc(s.id)}" title="${esc(t("Stop"))}" aria-label="${esc(`${t("Stop")}: ${s.name}`)}">${icon("power")}</button>` : ""}
       </span>` : "";
@@ -209,6 +210,7 @@ async function renderProjectDb(line, name) {
     }
     line.innerHTML = db.exists
       ? `${title}<span><strong>${esc(db.name)}</strong> <span class="hint">${esc(db.engine)} · ${esc(db.server)} · ${esc(t("user {user} · empty password", { user: db.user }))}</span></span>
+         <button class="btn" type="button" data-pma="${esc(name)}">${icon("database")}<span>${esc(t("Open in phpMyAdmin"))}</span></button>
          <button class="btn btn-quiet" type="button" data-backup="${esc(name)}">${esc(t("Back up"))}</button>
          <button class="btn btn-danger" type="button" data-db-drop="${esc(name)}">${esc(t("Delete"))}</button>`
       : `${title}<span class="hint">${esc(t("{name} does not exist.", { name: db.name }))}</span>
@@ -303,7 +305,8 @@ document.addEventListener("click", async (event) => {
   if (el.tagName === "A") event.preventDefault();
   const d = el.dataset;
   try {
-    if (d.deploy) await openDeploy(d.deploy, false);
+    if (d.pma !== undefined) await run(el, "open_pma", { name: d.pma || null }, t("Opening phpMyAdmin…"));
+    else if (d.deploy) await openDeploy(d.deploy, false);
     else if (d.deployClone !== undefined) await openDeploy("", true);
     else if (d.tool) await invoke("open_tool", { tool: d.tool, name: d.project || null });
     else if (d.site) await invoke("open", { target: "site", name: d.site });
@@ -1001,9 +1004,14 @@ $("app-form").addEventListener("submit", async (event) => {
       credential(t("Database server"), c.dbHost), credential(t("Database user"), c.dbUser), credential(t("Database password"), c.dbPassword),
       credential("PHP", versionLabel(c.php)),
     ];
-    $("app-dialog-title").textContent = t("{app} is installed", { app: `${c.app} ${c.version}` });
-    $("app-creds").innerHTML = rows.join("");
-    $("app-links").innerHTML = `<button class="btn" type="button" data-url="${esc(c.adminUrl)}">${icon("external")}${esc(t("Open the admin page"))}</button>
+    $("app-dialog-title").textContent = c.wizard
+      ? t("{app} is ready: finish the setup in the browser", { app: `${c.app} ${c.version}` })
+      : t("{app} is installed", { app: `${c.app} ${c.version}` });
+    // Setup wizards ask for these values; the database already exists.
+    $("app-creds").innerHTML = (c.wizard
+      ? `<p class="hint creds-wide">${esc(t("Enter in the setup wizard: database server 127.0.0.1, port {port}, user root, empty password, database {db}.", { port: c.dbPort, db: c.dbName }))}</p>`
+      : "") + rows.join("");
+    $("app-links").innerHTML = `<button class="btn" type="button" data-url="${esc(c.adminUrl)}">${icon("external")}${esc(c.wizard ? t("Open the setup wizard") : t("Open the admin page"))}</button>
         <button class="btn btn-quiet" type="button" data-url="${esc(c.url)}">${esc(t("Open the site"))}</button>
         <button class="btn btn-quiet" type="button" data-folder="${esc(c.project)}">${icon("folder")}${esc(t("Open folder"))}</button>`;
     $("app-dialog").showModal();

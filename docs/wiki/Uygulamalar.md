@@ -11,6 +11,12 @@
 | **MediaWiki** | Wikipedia'nın wiki yazılımı | ✔ | PHP 8.2 veya üstü ister |
 | **phpMyAdmin** | Tarayıcıda MySQL/MariaDB | — | root olarak kendiliğinden giriş yapar; PHP 8.3 veya altı ister |
 | **Adminer** | Tek dosyalık veritabanı yöneticisi | — | root olarak kendiliğinden giriş yapar |
+| **CPalius** | Symfony 7.4 üzerinde kurumsal uygulama çekirdeği | ✔ | PHP 8.4+; kurulum sihirbazında tamamlanır |
+| **Drupal** | Büyük siteler için esnek CMS | ✔ | PHP 8.3+; kurulum sihirbazında tamamlanır |
+| **phpBB** | Klasik açık kaynak forum | ✔ | PHP 8.4'e kadar; kurulum sihirbazında tamamlanır |
+| **MyBB** | Basit, ücretsiz forum | ✔ | PHP 8.4'e kadar; kurulum sihirbazında tamamlanır |
+
+*Kurulum sihirbazı* ile kurulanlar açılır ve veritabanları oluşturulur; pencere sihirbaza girilecek değerleri (sunucu 127.0.0.1, MySQL portu, kullanıcı root, parola boş) gösterir ve sihirbazı açar.
 
 ## Uygulama kurma
 

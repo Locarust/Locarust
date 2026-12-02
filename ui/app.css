@@ -499,3 +499,4 @@ legend { padding: 0; margin-bottom: 8px; font-size: 13px; font-weight: 650; }
 .dp-empty { padding: 24px; text-align: center; color: var(--muted); }
 .dp-actions { justify-content: flex-end; }
 .dp-item input { accent-color: var(--rust); }
+.creds-wide { grid-column: 1 / -1; margin: 0 0 4px; }

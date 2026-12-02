@@ -50,7 +50,7 @@ Uninstalling never deletes `www`, `data`, `backups` or `etc`. Updates never touc
 | Tab | What you do there |
 |---|---|
 | **Overview** | Start/stop everything (top right). Each service plate shows version, port and state, with restart/stop buttons (Mailpit also opens its inbox). The projects table: open, folder, backup and the settings row (PHP version, database create/delete, per-project web server config, **delete project**). **New project** creates a blank PHP project or a Quick app. |
-| **Apps** | One-click applications (WordPress, Joomla, MediaWiki, phpMyAdmin, Adminer). After installing, a dialog shows the address, administrator and database details, with **Save as .txt**. |
+| **Apps** | One-click applications (WordPress, Joomla, MediaWiki, Drupal, CPalius, phpBB, MyBB, phpMyAdmin, Adminer). Drupal, CPalius, phpBB and MyBB finish in their own setup wizard; their database is created for them. After installing, a dialog shows the address, administrator and database details, with **Save as .txt**. |
 | **Configuration** | Everyday settings of PHP (per version), MySQL, nginx and Apache in a form, plus free “additional directives”. Buttons to open your own `custom.*` files in Notepad. |
 | **Backups** | Back up all databases; restore any backup. |
 | **Components** | Install, select, remove versions of every service; turn optional services on and off; PHP extensions (including the optional ionCube Loader); open each component's folder. |
@@ -98,7 +98,8 @@ Each `etc\php\<version>.ini` starts from that PHP's `php.ini-development`, sets 
 
 - Every valid folder in `www` is a project. Names: lowercase letters, digits and hyphens (`my-shop`), up to 63 characters.
 - Address: `http://<project>.slw` (plus the port when it is not 80, e.g. `http://blog.slw:8080`). Subdomains work too: `*.blog.slw`. Settings → Project addresses switches the suffix to `.test` or `.local`; the hosts file and certificates follow.
-- `http://localhost` lists the `www` folder and its contents, like XAMPP/WAMP; `http://localhost/<project>/` runs PHP there (with the default PHP version). Unknown `.slw` names answer 404.
+- `http://localhost` lists the `www` folder and its contents, like XAMPP/WAMP; `http://localhost/<project>/` runs PHP there (with the default PHP version). Unknown `.slw` names answer 404. Both also work over `https://` when local HTTPS is on.
+- `http://localhost/phpmyadmin` is the built-in phpMyAdmin (in `apps\phpmyadmin`, not a project), signed in to Locarust's MySQL as root. It is downloaded once (verified) when MySQL is on; the MySQL plate and each project's Database line have an **Open in phpMyAdmin** button.
 - Document root: the project's `public` folder (Laravel, Symfony), `web` (Drupal) or `webroot` (CakePHP) when it contains `index.php`, otherwise the project folder itself.
 - The hosts file is edited only through a single Windows admin prompt, only on lines tagged `# locarust`; a backup is kept as `hosts.locarust.bak` next to it.
 - Files starting with a dot and `locarust.txt` are never served.
@@ -133,7 +134,7 @@ All services listen on `127.0.0.1` only. If a port is taken (Laragon, XAMPP, IIS
 
 ## Apps and Quick app
 
-- **Apps tab:** complete applications from [`apps.json`](../apps.json). Each gets its own project, database and administrator account; the credentials appear in a dialog (Save as .txt) and are also written to the project's `locarust.txt`. phpMyAdmin and Adminer sign in to Locarust's MySQL as root automatically. If an app needs a PHP version range (phpMyAdmin: up to 8.3), the best installed match is picked or you are told what to install.
+- **Apps tab:** complete applications from [`apps.json`](../apps.json). Each gets its own project, database and administrator account; the credentials appear in a dialog (Save as .txt) and are also written to the project's `locarust.txt`. phpMyAdmin and Adminer sign in to Locarust's MySQL as root automatically. If an app needs a PHP version range (phpBB and MyBB: up to 8.4; CPalius: 8.4+), the best installed match is picked or you are told what to install.
 - **Quick app (Overview → New project):** framework skeletons through Composer (Laravel, Symfony, Drupal, CodeIgniter, CakePHP) or WordPress, with the version and PHP version you choose; output is logged to `logs\quickapp.log`.
 
 ## Components and the download cache

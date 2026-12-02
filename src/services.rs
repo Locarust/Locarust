@@ -99,10 +99,37 @@ pub fn apache_conf(home: &Path, settings: &Settings) -> String {
             Err(_) => apache_site(home, settings, name),
         })
         .collect();
+    // http://localhost lists the www folder, like XAMPP/WAMP; localhost/<project>/ runs PHP (default
+    // version); /phpmyadmin is the built-in phpMyAdmin. The same on https.
+    let www = slash(&home.join("www"));
+    let pma = slash(&crate::apps::pma_dir(home));
+    let localhost = format!(
+        r#"    ServerName localhost
+    ServerAlias 127.0.0.1
+    DocumentRoot "{www}"
+    <Directory "{www}">
+        Options Indexes FollowSymLinks
+        AllowOverride All
+        Require all granted
+    </Directory>
+    Alias /phpmyadmin "{pma}"
+    <Directory "{pma}">
+        Options None
+        AllowOverride None
+        Require all granted
+    </Directory>
+    <DirectoryMatch "^{pma}/(libraries|setup|templates|tmp|vendor)/">
+        Require all denied
+    </DirectoryMatch>
+    <FilesMatch "\.php$">
+        SetHandler "proxy:balancer://php0/"
+    </FilesMatch>
+"#
+    );
     let https = if settings.ssl {
         let (crt, key) = crate::ssl::site_files(home, "localhost");
         format!(
-            "Listen 127.0.0.1:{port}\nSSLProtocol all -SSLv3 -TLSv1 -TLSv1.1\n<VirtualHost 127.0.0.1:{port}>\n    ServerName localhost\n    DocumentRoot \"{empty}\"\n    SSLEngine on\n    SSLCertificateFile \"{crt}\"\n    SSLCertificateKeyFile \"{key}\"\n</VirtualHost>\n",
+            "Listen 127.0.0.1:{port}\nSSLProtocol all -SSLv3 -TLSv1 -TLSv1.1\n<VirtualHost 127.0.0.1:{port}>\n    ServerName default.invalid\n    DocumentRoot \"{empty}\"\n    SSLEngine on\n    SSLCertificateFile \"{crt}\"\n    SSLCertificateKeyFile \"{key}\"\n</VirtualHost>\n<VirtualHost 127.0.0.1:{port}>\n{localhost}    SSLEngine on\n    SSLCertificateFile \"{crt}\"\n    SSLCertificateKeyFile \"{key}\"\n</VirtualHost>\n",
             port = settings.https_port,
             empty = slash(&home.join("temp")),
             crt = slash(&crt),
@@ -130,6 +157,8 @@ ThreadsPerChild 64
 ProxyFCGIBackendType GENERIC
 # php-cgi reads the file path from SCRIPT_FILENAME; Apache does not send it to non-FPM backends by itself.
 ProxyFCGISetEnvIf "true" SCRIPT_FILENAME "%{{DOCUMENT_ROOT}}%{{reqenv:SCRIPT_NAME}}"
+# The built-in phpMyAdmin lives outside the document root (Alias /phpmyadmin).
+ProxyFCGISetEnvIf "reqenv('SCRIPT_NAME') =~ m#^/phpmyadmin(/.*)$#" SCRIPT_FILENAME "{pma}$1"
 LogFormat "%h %l %u %t \"%r\" %>s %b" common
 CustomLog "{logs}/apache-access.log" common
 
@@ -146,20 +175,8 @@ CustomLog "{logs}/apache-access.log" common
     ServerName default.invalid
     DocumentRoot "{empty}"
 </VirtualHost>
-# http://localhost lists the www folder, like XAMPP/WAMP; localhost/<project>/ runs PHP (default version).
 <VirtualHost 127.0.0.1:{port}>
-    ServerName localhost
-    ServerAlias 127.0.0.1
-    DocumentRoot "{www}"
-    <Directory "{www}">
-        Options Indexes FollowSymLinks
-        AllowOverride All
-        Require all granted
-    </Directory>
-    <FilesMatch "\.php$">
-        SetHandler "proxy:balancer://php0/"
-    </FilesMatch>
-</VirtualHost>
+{localhost}</VirtualHost>
 {https}{sites}
 {basics}Include "{custom}"
 "#,
@@ -167,7 +184,6 @@ CustomLog "{logs}/apache-access.log" common
         root = slash(&dir),
         logs = slash(&home.join("logs")),
         empty = slash(&home.join("temp")),
-        www = slash(&home.join("www")),
     )
 }
 
