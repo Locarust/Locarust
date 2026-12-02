@@ -883,7 +883,13 @@ async function refreshConfig() {
 }
 
 const reportError = (e) => say(String(e), "error");
-document.querySelectorAll('input[name="conf-kind"]').forEach((r) => r.addEventListener("change", () => refreshConfig().catch(reportError)));
+/** Only the config files of the service being edited. */
+function showOwnConfigFiles() {
+  const kind = confKind();
+  document.querySelectorAll("#conf-own [data-for]").forEach((b) => { b.hidden = !b.dataset.for.split(" ").includes(kind); });
+}
+showOwnConfigFiles();
+document.querySelectorAll('input[name="conf-kind"]').forEach((r) => r.addEventListener("change", () => { showOwnConfigFiles(); refreshConfig().catch(reportError); }));
 $("conf-version").addEventListener("change", () => refreshConfig().catch(reportError));
 $("tab-config").addEventListener("click", () => refreshConfig().catch(reportError));
 $("conf-form").addEventListener("submit", async (event) => {

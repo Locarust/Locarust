@@ -291,7 +291,7 @@ fn connect(r: &Remote, password: &str) -> Result<(Conn, String), String> {
                 .userauth_pubkey_file(&r.user, None, Path::new(&r.key_file), pass)
                 .map_err(|e| t!("Login with the key file failed: {error}", error = e))?;
         }
-        let sftp = session.sftp().map_err(net_err)?;
+        let sftp = session.sftp().map_err(|_| t!("This account can sign in over SSH but has no SFTP access (often an FTP-only user). Use FTP, or create an SSH/SFTP user in the hosting panel."))?;
         return Ok((Conn::Sftp(sftp, session), key));
     }
     let mut ftp = suppaftp::NativeTlsFtpStream::connect_timeout(addr, TIMEOUT).map_err(net_err)?;
@@ -302,7 +302,14 @@ fn connect(r: &Remote, password: &str) -> Result<(Conn, String), String> {
             .danger_accept_invalid_hostnames(r.insecure_tls)
             .build()
             .map_err(net_err)?;
-        ftp = ftp.into_secure(suppaftp::NativeTlsConnector::from(tls), &r.host).map_err(|e| t!("TLS failed: {error}", error = e))?;
+        ftp = ftp.into_secure(suppaftp::NativeTlsConnector::from(tls), &r.host).map_err(|e| {
+            let text = e.to_string();
+            if text.contains("500") || text.contains("502") || text.contains("504") {
+                t!("This server does not offer FTPS (encrypted FTP). Choose SFTP if the host gives SSH access, otherwise FTP.")
+            } else {
+                t!("TLS failed: {error}", error = text)
+            }
+        })?;
     }
     ftp.login(r.user.as_str(), password).map_err(|_| t!("Login failed: check the user name and password."))?;
     ftp.transfer_type(suppaftp::types::FileType::Binary).map_err(net_err)?;
@@ -384,6 +391,14 @@ impl Conn {
                     })
                     .collect())
             }
+        }
+    }
+
+    /// The folder the account starts in.
+    fn home(&mut self) -> Option<String> {
+        match self {
+            Conn::Sftp(sftp, _) => sftp.realpath(Path::new(".")).ok().map(|p| p.to_string_lossy().replace('\\', "/")),
+            Conn::Ftp(ftp) => ftp.pwd().ok(),
         }
     }
 
@@ -491,7 +506,13 @@ pub fn configure(home: &Path, project: &str, mut remote: Remote, password: Optio
         config.files.clear(); // another server or folder: the old sync state means nothing there
     }
     let (mut conn, key) = connect(&remote, &password)?;
-    conn.list_dir(&remote.path).map_err(|e| t!("The server folder {path} could not be read: {error}", path = remote.path, error = e))?;
+    if let Err(e) = conn.list_dir(&remote.path) {
+        // Most FTP accounts are locked to their own folder, which they see as "/".
+        return Err(match conn.home() {
+            Some(home) => t!("The server folder {path} could not be read. This account starts in {home}; the server folder is relative to it (often just {home}).", path = remote.path, home = home),
+            None => t!("The server folder {path} could not be read: {error}", path = remote.path, error = e),
+        });
+    }
     if remote.protocol == "sftp" {
         remote.host_key = key;
     }
@@ -784,6 +805,22 @@ mod tests {
         let s = status(&home, "copy", &none).unwrap();
         assert_eq!(state(&s, "index.php"), "server_deleted");
         let _ = fs::remove_dir_all(&home);
+    }
+
+    /// Read-only check against a real server (connects, lists, writes nothing there):
+    /// LOCARUST_TEST_REMOTE as in round_trip.
+    #[test]
+    #[ignore]
+    fn probe() {
+        let spec = std::env::var("LOCARUST_TEST_REMOTE").expect("LOCARUST_TEST_REMOTE");
+        let p: Vec<&str> = spec.splitn(6, ' ').collect();
+        let remote = Remote { protocol: p[0].into(), user: p[1].into(), host: p[3].into(), port: p[4].parse().unwrap(), path: p[5].into(), ..Default::default() };
+        let home = std::env::temp_dir().join(format!("locarust-probe-{}", std::process::id()));
+        fs::create_dir_all(home.join("www/site")).unwrap();
+        let none = |_: Option<u64>, _: String| {};
+        let result = configure(&home, "site", remote, Some(p[2])).and_then(|m| status(&home, "site", &none).map(|s| format!("{m} {} files on the server: {:?}", s.len(), s.iter().take(5).map(|v| v["path"].clone()).collect::<Vec<_>>())));
+        let _ = fs::remove_dir_all(&home);
+        println!("PROBE: {result:?}");
     }
 
     #[test]

@@ -161,16 +161,16 @@
         <span class="hint">Running services restart with the new settings.</span>
       </div>
     </form>
-    <div class="settings-block">
+    <div class="settings-block" id="conf-own">
       <h2>Your own config files</h2>
       <p class="hint">They open in Notepad. These are your files; Locarust never overwrites them. Press "Apply" after saving.</p>
       <div class="row">
-        <button class="btn btn-quiet" type="button" data-edit="php">php.ini (custom)</button>
-        <button class="btn btn-quiet" type="button" data-edit="mysql">my.ini (custom)</button>
-        <button class="btn btn-quiet" type="button" data-edit="nginx">nginx (custom)</button>
-        <button class="btn btn-quiet" type="button" data-edit="apache">Apache (custom)</button>
-        <button class="btn btn-quiet" type="button" data-edit="hosts">hosts (admin)</button>
-        <button class="btn btn-quiet" type="button" data-open="sites"><svg class="icon"><use href="#i-folder"/></svg>Per-project config folder</button>
+        <button class="btn btn-quiet" type="button" data-for="php" data-edit="php">php.ini (custom)</button>
+        <button class="btn btn-quiet" type="button" data-for="mysql" data-edit="mysql">my.ini (custom)</button>
+        <button class="btn btn-quiet" type="button" data-for="nginx" data-edit="nginx">nginx (custom)</button>
+        <button class="btn btn-quiet" type="button" data-for="apache" data-edit="apache">Apache (custom)</button>
+        <button class="btn btn-quiet" type="button" data-for="nginx apache" data-edit="hosts">hosts (admin)</button>
+        <button class="btn btn-quiet" type="button" data-for="nginx apache" data-open="sites"><svg class="icon"><use href="#i-folder"/></svg>Per-project config folder</button>
         <button class="btn" type="button" data-action="apply">Apply</button>
       </div>
     </div>
