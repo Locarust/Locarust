@@ -1,6 +1,6 @@
 # Sorun giderme
 
-Önce günlüklere bakın: **Günlükler** sekmesi her dosyanın sonunu canlı gösterir (`C:\Locarust\logs`).
+Önce günlüklere bakın: **LR Tools → Günlükler** her dosyanın sonunu canlı gösterir (`C:\Locarust\logs`).
 
 ![Günlükler](https://raw.githubusercontent.com/Megabre/Locarust/main/site/img/tr/logs.png)
 
@@ -18,7 +18,7 @@
 
 ![Port doktoru](https://raw.githubusercontent.com/Megabre/Locarust/main/site/img/tr/port-doctor.png)
 
-O portta başka bir web sunucusu ya da veritabanı çalışıyor: Laragon, XAMPP, WAMP, IIS, Skype, başka bir Locarust. Hata mesajı programın adını ve PID'sini söyler. **Ayarlar → Port doktoru → Portları denetle** her portu kimin tuttuğunu gösterir; **Önerilen portları kullan** boş portları tek tıkla kaydeder.
+O portta başka bir web sunucusu ya da veritabanı çalışıyor: Laragon, XAMPP, WAMP, IIS, Skype, başka bir Locarust. Hata mesajı programın adını ve PID'sini söyler. **LR Tools → Port doktoru → Portları denetle** her portu kimin tuttuğunu gösterir; **Önerilen portları kullan** boş portları tek tıkla kaydeder.
 
 ## Bir servis sürekli çöküyor
 

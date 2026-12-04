@@ -13,8 +13,9 @@ Overview → project settings (sliders icon) → **Server → Connect to a serve
 | Protocol | **SFTP** (SSH) or **FTPS** (FTP over TLS); plain FTP only if the host offers nothing else |
 | Server / Port | `ftp.example.com` · 22 for SFTP, 21 for FTP/FTPS |
 | User / Password | from your hosting panel (cPanel → FTP Accounts) |
-| Server folder | the folder that matches the project, usually `/public_html` |
 | Private key file | SFTP only, optional: an RSA key; the password field is then its passphrase |
+
+No folder is asked: Locarust works in the folder the server opens for this account (what you see right after signing in). FTP accounts usually cannot go above it anyway.
 
 **Save and test** connects first and saves only when it works. The password is stored encrypted for your Windows user (DPAPI). For SFTP the server's key is remembered; if it ever changes, Locarust refuses to connect.
 

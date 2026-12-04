@@ -150,21 +150,34 @@ Settings → Command line adds `bin\shims` to the **user** PATH once: `php`, `co
 
 ## Local HTTPS
 
-Settings → Local HTTPS creates a local certificate authority (`etc\ssl\ca.crt`) and a certificate per project; Windows asks once to trust it (user store, no admin rights). Projects then also open at `https://<project>.slw`. Firefox is set to trust the Windows store too (`security.enterprise_roots.enabled` in each profile's `user.js`); restart Firefox once.
+LR Tools → SSL certificates → "Also serve projects over https://" creates a local certificate authority (`etc\ssl\ca.crt`) and a certificate per project; Windows asks once to trust it (user store, no admin rights). Projects then also open at `https://<project>.slw`. Firefox is set to trust the Windows store too (`security.enterprise_roots.enabled` in each profile's `user.js`); restart Firefox once. With the switch off, HTTPS can be turned on for single projects in the same table (`locarust.json` → `projects.<name>.ssl`); **Renew** makes a new certificate for a project.
 
 ## Ports and the port doctor
 
-Settings → Port doctor lists every port Locarust needs, the program holding it (name and PID) and a free alternative; “Use the suggested ports” saves them. When a start fails on a busy port, the message already names the program.
+LR Tools → Port doctor lists every port Locarust needs, the program holding it (name and PID) and a free alternative; “Use the suggested ports” saves them. When a start fails on a busy port, the message already names the program.
 
 ## Logs and scheduled tasks
 
-- The Logs tab shows the end of any file in `logs\` and follows it live (filter box, follow checkbox).
-- Settings → Scheduled tasks runs a command in a project folder every N minutes while the services are on, with that project's PHP (e.g. `php artisan schedule:run` every minute). Output goes to `logs\cron.log`. Stored in `locarust.json` (`cron`).
+- LR Tools → Logs shows the end of any file in `logs\` and follows it live (filter box, follow checkbox).
+- LR Tools → Scheduled tasks runs a command in a project folder every N minutes while the services are on, with that project's PHP (e.g. `php artisan schedule:run` every minute). Output goes to `logs\cron.log`. Stored in `locarust.json` (`cron`).
 - Components shows patch releases of installed versions (PHP 8.4.27 → 8.4.28, never a new minor line); Locarust checks the catalog every hour and tells you once.
+
+## Cloning from Laragon, XAMPP or WampServer
+
+- LR Tools → **Import**: pick the program (Laragon, XAMPP, WampServer). Locarust finds `C:\laragon`, `C:\xampp`, `C:\wamp64` and `C:\wamp` on every drive, or takes a typed or chosen folder (Windows folder picker). It lists the projects and the databases, grouped by database server / data folder.
+- The source is only read. Projects are copied into `www\<name>` (names made valid: `Comez.dev` -> `comez-dev`), with the same PHP major.minor (downloaded from the catalog when missing). Links (junctions) inside a project point into the copy; links leading outside are skipped.
+- Databases come from one of two places:
+  - the running server;
+  - or the install's own `mysqld`, started on a **copy** of its data folder (`temp\import-*`: no network, named pipe, a temporary account in the copy; InnoDB recovery 1-6 if it will not start).
+- The dump is adapted to Locarust's server: collations, MySQL 8 / MariaDB-only syntax, Aria, sql_mode and missing DEFINERs. Then it is imported. Existing databases are never overwritten.
+- Accounts the databases use are created with the same password hash (or the plain password from the project's config) and their grants.
+- After the import, tables, views, routines, triggers, events and the row count of every table are compared.
+- The copies' `wp-config.php` / `.env` / `configuration.php` get Locarust's port and root password. WordPress addresses are replaced in the database, serialized data included.
+- Report: `logs\import-<time>.txt`. Code: `src/import.rs`.
 
 ## Publishing to a server (FTP / FTPS / SFTP)
 
-- Project settings → Server → **Connect to a server**: protocol, host, port, user, password (or an SFTP RSA key file), server folder (e.g. `/public_html`). **Save and test** connects before saving.
+- Project settings → Server → **Connect to a server**: protocol, host, port, user, password (or an SFTP RSA key file). No folder is asked: Locarust works in the folder the server opens for the account (FTP `PWD`, SFTP `realpath(".")`), saved as `path`. **Save and test** connects before saving.
 - **Changes and publish** compares the project with the server against the last-sync state: new / changed / deleted here (to publish), new / changed / deleted on the server (to download), and files changed on both sides (you pick the direction). Only ticked files move; deletions are never ticked by default.
 - Before a server file is overwritten its current copy goes to `backups\<project>_server_<time>\`; local files replaced by a download go to `backups\<project>_local_<time>\`.
 - **From a server** (next to New project) downloads a whole site into a new project.
@@ -225,6 +238,7 @@ Working on Locarust's source code? See [AGENTS.md](../AGENTS.md).
 | `src/catalog.rs` + `catalog.json` | Component catalog and installer |
 | `src/cache.rs` | Download cache and progress |
 | `src/backup.rs` | Backups and restore |
+| `src/import.rs` | Cloning from Laragon / XAMPP / WampServer: detection, config parsing, data-folder copy and private server, dump rewriting, users, verification |
 | `src/deploy.rs` | Publishing over FTP/FTPS/SFTP: change detection, upload/download, server backups, `.locarustignore` |
 | `src/ssl.rs` | Local certificate authority |
 | `src/update.rs` | GitHub Releases updater |

@@ -9,6 +9,7 @@ mod catalog;
 mod dbadmin;
 mod deploy;
 mod core;
+mod import;
 mod mysql;
 mod quickapp;
 mod services;
@@ -466,7 +467,7 @@ async fn install_app(
         let running = state.lock().stack.is_some();
         if running && !new_pool {
             if let Some(stack) = state.lock().stack.as_mut() {
-                stack.reload()?;
+                stack.reload_with(&settings.project_php)?;
             }
         }
         // The project is installed either way; a declined hosts prompt is only a warning.
@@ -670,6 +671,91 @@ async fn deploy_clone(app: AppHandle, name: String, remote: deploy::Remote, pass
     result
 }
 
+// ---------- cloning from Laragon, XAMPP, WampServer ----------
+
+/// Laragon, XAMPP and WampServer installs found on this computer.
+#[tauri::command]
+async fn import_sources(app: AppHandle) -> Res<Value> {
+    blocking(&app, |_| Ok(json!(import::detect()))).await
+}
+
+/// Windows' own folder picker (through PowerShell, no extra dependency). None when cancelled.
+#[tauri::command]
+async fn pick_folder(app: AppHandle, start: String) -> Res<Option<String>> {
+    blocking(&app, move |_| {
+        // The title and start folder go in as environment variables, never into the script text.
+        let script = "Add-Type -AssemblyName System.Windows.Forms; [Console]::OutputEncoding = [Text.Encoding]::UTF8; \
+            $d = New-Object System.Windows.Forms.FolderBrowserDialog; $d.Description = $env:LR_TITLE; $d.ShowNewFolderButton = $false; \
+            if ($env:LR_START -and (Test-Path -LiteralPath $env:LR_START)) { $d.SelectedPath = $env:LR_START }; \
+            $owner = New-Object System.Windows.Forms.Form -Property @{ TopMost = $true }; \
+            if ($d.ShowDialog($owner) -eq 'OK') { [Console]::Out.Write($d.SelectedPath) }";
+        let out = hidden(
+            std::process::Command::new("powershell")
+                .args(["-NoProfile", "-NonInteractive", "-STA", "-Command", script])
+                .env("LR_TITLE", t!("Choose the folder the program is installed in"))
+                .env("LR_START", start),
+        )
+        .output()
+        .map_err(|e| format!("powershell: {e}"))?;
+        let path = String::from_utf8_lossy(&out.stdout).trim().to_string();
+        Ok((!path.is_empty()).then_some(path))
+    })
+    .await
+}
+
+/// What an install holds: projects (with their PHP and database), database servers and databases.
+#[tauri::command]
+async fn import_scan(app: AppHandle, root: String) -> Res<Value> {
+    blocking(&app, move |state| {
+        let mut scan = import::scan_json(&state.home, std::path::Path::new(root.trim()))?;
+        let s = state.lock().settings.clone();
+        let running = state.db().is_some();
+        scan["target"] = json!({ "mysql": s.mysql, "running": running, "php": s.php, "port": s.db_port });
+        Ok(scan)
+    })
+    .await
+}
+
+/// Clones the chosen projects and databases; the source install is only read.
+#[tauri::command]
+async fn import_run(app: AppHandle, plan: import::Plan) -> Res<Value> {
+    let emitter = app.clone();
+    let (outcome, restart_needed) = exclusive(&app, move |state| {
+        let settings = state.lock().settings.clone();
+        let db = state.db();
+        let progress = |pct: Option<u64>, text: String| {
+            let _ = emitter.emit("import-progress", json!({ "pct": pct, "text": text }));
+        };
+        let outcome = import::run(&state.home, &settings, db.as_ref(), &plan, &progress)?;
+        let pools = settings.php_pools(&state.home);
+        let new_pool = outcome.project_php.values().any(|v| !pools.contains(v));
+        let project_php = {
+            let mut inner = state.lock();
+            inner.settings.project_php.extend(outcome.project_php.clone());
+            inner.settings.save(&state.home)?;
+            inner.settings.project_php.clone()
+        };
+        let running = state.lock().stack.is_some();
+        if running && !new_pool {
+            if let Some(stack) = state.lock().stack.as_mut() {
+                stack.reload_with(&project_php)?;
+            }
+        }
+        if !plan.projects.is_empty() {
+            if let Err(e) = sync_hosts(&state.home) {
+                alert(&emitter, e);
+            }
+        }
+        Ok((outcome, running && new_pool))
+    })
+    .await?;
+    if restart_needed {
+        restart(app.clone()).await?;
+    }
+    changed(&app);
+    Ok(json!({ "report": outcome.report, "file": outcome.file.display().to_string() }))
+}
+
 // ---------- database manager and root password ----------
 
 /// Opens the chosen database manager, on the project's database when a project is named.
@@ -740,7 +826,7 @@ async fn port_doctor(app: AppHandle) -> Res<Value> {
         let pools = s.php_pools(&state.home).len().max(1) as u16;
         let wanted = [
             ("port", 1, true),
-            ("https_port", 1, s.ssl),
+            ("https_port", 1, s.any_https()),
             ("php_port", pools * PHP_WORKERS, true),
             ("db_port", 1, !s.mysql.is_empty()),
             ("pg_port", 1, !s.postgresql.is_empty()),
@@ -919,6 +1005,87 @@ async fn set_ssl(app: AppHandle, on: bool) -> Res<String> {
 async fn trust_ca(app: AppHandle) -> Res<String> {
     blocking(&app, |state| ssl::trust_ca(&state.home)).await?;
     Ok(t!("The local certificate authority is now trusted."))
+}
+
+/// Every project's HTTPS state and certificate date (LR Tools → SSL).
+#[tauri::command]
+async fn ssl_projects(app: AppHandle) -> Res<Value> {
+    blocking(&app, |state| {
+        let s = state.lock().settings.clone();
+        let list: Vec<Value> = projects(&state.home)
+            .into_iter()
+            .map(|name| {
+                let (crt, _) = ssl::site_files(&state.home, &name);
+                let made = std::fs::metadata(&crt)
+                    .and_then(|m| m.modified())
+                    .ok()
+                    .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+                    .map(|d| d.as_secs());
+                let own = site_override(&state.home, &name, &s.web).is_file();
+                json!({ "name": name, "on": s.https(&name), "url": s.url(&name), "made": made, "own": own })
+            })
+            .collect();
+        Ok(json!({ "all": s.ssl, "caTrusted": ssl::ca_trusted(), "projects": list }))
+    })
+    .await
+}
+
+/// Regenerates the web server config when the services run (certificates are made there too).
+fn reload_web(state: &AppState) -> Res<()> {
+    match state.lock().stack.as_mut() {
+        Some(stack) => stack.reload(),
+        None => Ok(()),
+    }
+}
+
+/// HTTPS for one project while the global switch is off.
+#[tauri::command]
+async fn set_project_ssl(app: AppHandle, name: String, on: bool) -> Res<String> {
+    if !valid_name(&name) {
+        return Err(t!("Invalid project name."));
+    }
+    if on && !ssl::ca_trusted() {
+        blocking(&app, |state| ssl::trust_ca(&state.home)).await?;
+    }
+    let n = name.clone();
+    blocking(&app, move |state| {
+        {
+            let mut inner = state.lock();
+            let mut s = inner.settings.clone();
+            if on { s.ssl_projects.insert(n.clone()) } else { s.ssl_projects.remove(&n) };
+            s.save(&state.home)?;
+            if let Some(stack) = inner.stack.as_mut() {
+                stack.set_ssl_projects(&s.ssl_projects);
+            }
+            inner.settings = s;
+        }
+        if on {
+            ssl::firefox_use_windows_roots();
+            ssl::ensure_all(&state.home, &[n])?;
+        }
+        reload_web(state)
+    })
+    .await?;
+    changed(&app);
+    Ok(if on { t!("{name} now opens with https://.", name = name) } else { t!("HTTPS is off for {name}.", name = name) })
+}
+
+/// Throws the project's certificate away and makes a new one.
+#[tauri::command]
+async fn renew_cert(app: AppHandle, name: String) -> Res<String> {
+    if !valid_name(&name) {
+        return Err(t!("Invalid project name."));
+    }
+    let n = name.clone();
+    blocking(&app, move |state| {
+        let (crt, key) = ssl::site_files(&state.home, &n);
+        let _ = (std::fs::remove_file(crt), std::fs::remove_file(key));
+        ssl::ensure_all(&state.home, &[n])?;
+        reload_web(state)
+    })
+    .await?;
+    changed(&app);
+    Ok(t!("A new certificate was made for {name}.", name = name))
 }
 
 // ---------- project database ----------
@@ -1205,7 +1372,7 @@ async fn quick_app(app: AppHandle, template: String, name: String, version: Stri
         let running = state.lock().stack.is_some();
         if running && !new_pool {
             if let Some(stack) = state.lock().stack.as_mut() {
-                stack.reload()?;
+                stack.reload_with(&settings.project_php)?;
             }
         }
         // The project is installed either way; a declined hosts prompt is only a warning.
@@ -1248,7 +1415,7 @@ async fn delete_project(app: AppHandle, name: String, with_db: bool) -> Res<Stri
         let _ = (std::fs::remove_file(crt), std::fs::remove_file(key));
         {
             let mut inner = state.lock();
-            if inner.settings.project_php.remove(&name).is_some() {
+            if inner.settings.project_php.remove(&name).is_some() | inner.settings.ssl_projects.remove(&name) {
                 inner.settings.save(&state.home)?;
             }
         }
@@ -1345,6 +1512,7 @@ fn open(state: tauri::State<'_, AppState>, target: String, name: Option<String>)
         ("www" | "logs" | "etc", _) => folder(home.join(&target)),
         ("backups", _) => folder(backup::backups_dir(home)),
         ("sites", _) => folder(home.join("etc/sites")),
+        ("ssl", _) => folder(ssl::ssl_dir(home)),
         ("bin", Some(n)) if SERVICES.iter().any(|(s, _)| *s == n) => folder(home.join("bin").join(n)),
         ("folder", Some(n)) if valid_name(&n) => home.join("www").join(n).into_os_string(),
         ("site", Some(n)) if valid_name(&n) => state.lock().settings.url(&n).into(),
@@ -1383,6 +1551,39 @@ fn languages(state: tauri::State<'_, AppState>) -> Value {
 fn translations(state: tauri::State<'_, AppState>) -> Value {
     let lang = state.lock().settings.lang.clone();
     Value::Object(i18n::table(&state.home, if lang.is_empty() { "en" } else { &lang }))
+}
+
+/// Release notes of the versions since the last one shown, newest first, in the interface language.
+#[tauri::command]
+fn whats_new(state: tauri::State<'_, AppState>) -> Value {
+    let s = state.lock().settings.clone();
+    let notes: Value = serde_json::from_str(include_str!("../notes.json")).unwrap_or_default();
+    let current = version_key(update::CURRENT);
+    let seen = if s.notes_seen.is_empty() { None } else { Some(version_key(&s.notes_seen)) };
+    let mut out: Vec<(Vec<u32>, Value)> = notes
+        .as_object()
+        .into_iter()
+        .flatten()
+        .filter(|(v, _)| {
+            let k = version_key(v);
+            // Before 0.8.0 nothing was recorded: show only this version then.
+            k <= current && seen.as_ref().map_or(k == current, |seen| k > *seen)
+        })
+        .map(|(v, n)| {
+            let items = n.get(&s.lang).filter(|x| x.is_array()).unwrap_or(&n["en"]).clone();
+            (version_key(v), json!({ "version": v, "items": items }))
+        })
+        .collect();
+    out.sort_by(|a, b| b.0.cmp(&a.0));
+    json!(out.into_iter().map(|(_, v)| v).collect::<Vec<_>>())
+}
+
+/// The release notes were shown; they appear again only after the next update.
+#[tauri::command]
+fn notes_seen(state: tauri::State<'_, AppState>) -> Res<()> {
+    let mut inner = state.lock();
+    inner.settings.notes_seen = update::CURRENT.to_string();
+    inner.settings.save(&state.home)
 }
 
 #[tauri::command]
@@ -1611,7 +1812,7 @@ fn main() {
             busy: AtomicBool::new(false),
         })
         .invoke_handler(tauri::generate_handler![
-            services, service_action, start, stop, restart, overview, set_ssl, trust_ca, project_db, create_project_db,
+            services, service_action, start, stop, restart, overview, set_ssl, trust_ca, ssl_projects, set_project_ssl, renew_cert, project_db, create_project_db,
             drop_project_db, edit_site_conf, reset_site_conf, apply_configs, edit_config, php_extensions,
             set_php_extension, components, install_component, remove_component,
             refresh_catalog, set_service, save_profile, apply_profile, delete_profile, open_tool, set_path, save_settings, set_project_php, set_logon,
@@ -1619,7 +1820,7 @@ fn main() {
             languages, translations, set_language, conf, set_conf, delete_project, clear_cache, apps, new_password, install_app, save_credentials,
             port_doctor, logs, log_tail, save_cron,
             deploy_info, deploy_save, deploy_forget, deploy_status, deploy_publish, deploy_download, deploy_clone, open_db,
-            set_dbadmin, set_db_password
+            set_dbadmin, set_db_password, import_sources, import_scan, import_run, pick_folder, whats_new, notes_seen
         ])
         .on_window_event(|window, event| {
             // The close button hides to the tray; quitting is in the tray menu.

@@ -207,6 +207,17 @@ pub fn shell_open(target: &str) -> Result<(), String> {
     if code as isize > 32 { Ok(()) } else { Err(t!("Could not open {target}.", target = target)) }
 }
 
+/// Free bytes on the drive holding `path` (0 when unknown).
+pub fn free_space(path: &std::path::Path) -> u64 {
+    use std::os::windows::ffi::OsStrExt;
+    let wide: Vec<u16> = path.as_os_str().encode_wide().chain([0]).collect();
+    let mut free = 0u64;
+    let ok = unsafe {
+        windows_sys::Win32::Storage::FileSystem::GetDiskFreeSpaceExW(wide.as_ptr(), &mut free, std::ptr::null_mut(), std::ptr::null_mut())
+    };
+    if ok != 0 { free } else { 0 }
+}
+
 /// Local time for file names: 2026-12-01_14-30-05
 pub fn stamp() -> String {
     let mut t: SYSTEMTIME = unsafe { std::mem::zeroed() };

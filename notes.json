@@ -1,0 +1,20 @@
+{
+  "0.8.0": {
+    "en": [
+      { "title": "Import from Laragon, XAMPP or WampServer", "text": "LR Tools → Import: pick the program you are moving from. Projects and databases are copied, never moved; the other program is only read, so you can keep using it. Each project keeps its PHP version, its database users and passwords. A stopped or crashed MySQL is read from a copy of its data folder. Every database is checked table by table and row by row, WordPress addresses are updated, and a report is saved in the logs folder." },
+      { "title": "LR Tools", "text": "A new tab for the tools: Backups, Logs, Import, Port doctor, Scheduled tasks and SSL certificates. Backups and Logs are no longer separate tabs; Port doctor, Scheduled tasks and HTTPS moved here from Settings." },
+      { "title": "HTTPS per project", "text": "LR Tools → SSL certificates: turn HTTPS on for every project, or only for the ones you tick. Renew makes a new certificate for a project." },
+      { "title": "Server connections without a folder", "text": "Connect to a server and New project from a server no longer ask for a folder: Locarust works in the folder the server opens for the account. Saved connections keep their folder." },
+      { "title": "What's new", "text": "After an update, this window shows once what changed. Close it and it does not come back until the next version." },
+      { "title": "Fix", "text": "A new project on a PHP version that was already running could be served by the default PHP until a restart." }
+    ],
+    "tr": [
+      { "title": "Laragon, XAMPP ya da WampServer'dan içe aktarma", "text": "LR Tools → İçe aktar: geldiğiniz programı seçin. Projeler ve veritabanları taşınmaz, kopyalanır; diğer program yalnızca okunur, onu kullanmaya devam edebilirsiniz. Her proje PHP sürümünü, veritabanı kullanıcılarını ve parolalarını korur. Kapalı ya da çökmüş bir MySQL, veri klasörünün kopyasından okunur. Her veritabanı tablo tablo ve satır satır doğrulanır, WordPress adresleri güncellenir ve logs klasörüne bir rapor kaydedilir." },
+      { "title": "LR Tools", "text": "Araçlar için yeni bir sekme: Yedekler, Günlükler, İçe aktar, Port doktoru, Zamanlanmış görevler ve SSL sertifikaları. Yedekler ve Günlükler artık ayrı sekme değil; Port doktoru, Zamanlanmış görevler ve HTTPS Ayarlar'dan buraya taşındı." },
+      { "title": "Proje başına HTTPS", "text": "LR Tools → SSL sertifikaları: HTTPS'i tüm projeler için ya da yalnızca işaretlediğiniz projeler için açın. Yenile, projenin sertifikasını yeniden oluşturur." },
+      { "title": "Klasörsüz sunucu bağlantısı", "text": "Sunucuya bağlan ve Sunucudan al artık klasör sormuyor: Locarust, sunucunun hesap için açtığı klasörde çalışır. Kayıtlı bağlantılar kendi klasörünü korur." },
+      { "title": "Yenilikler", "text": "Bir güncellemeden sonra neyin değiştiğini bu pencere bir kez gösterir. Kapattığınızda bir sonraki sürüme kadar çıkmaz." },
+      { "title": "Düzeltme", "text": "Zaten çalışan bir PHP sürümüyle oluşturulan yeni proje, yeniden başlatılana kadar varsayılan PHP ile açılabiliyordu." }
+    ]
+  }
+}

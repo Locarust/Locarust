@@ -25,6 +25,6 @@ If you are an AI agent helping someone who uses Locarust, follow these rules. Th
 | php.ini / my.ini / nginx / Apache values | Configuration |
 | Install or switch versions, extensions, ionCube | Components |
 | Ports, web server, HTTPS, PATH, profiles | Settings |
-| Backups and restore | Backups tab; archive icon per project |
+| Backups and restore | LR Tools → Backups; archive icon per project |
 
 Working on Locarust's source code instead? See [AGENTS.md](https://github.com/Megabre/Locarust/blob/main/AGENTS.md).

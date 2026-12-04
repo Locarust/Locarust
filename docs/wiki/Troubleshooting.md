@@ -1,6 +1,6 @@
 # Troubleshooting
 
-Start with the logs: the **Logs** tab shows the end of every file live (`C:\Locarust\logs`).
+Start with the logs: **LR Tools → Logs** shows the end of every file live (`C:\Locarust\logs`).
 
 ![Logs](https://raw.githubusercontent.com/Megabre/Locarust/main/site/img/logs.png)
 
@@ -18,9 +18,9 @@ Start with the logs: the **Logs** tab shows the end of every file live (`C:\Loca
 
 ![Port doctor](https://raw.githubusercontent.com/Megabre/Locarust/main/site/img/port-doctor.png)
 
-*"Port 80 is used by httpd.exe (PID 5880). Settings → Port doctor finds free ports in one click."*
+*"Port 80 is used by httpd.exe (PID 5880). LR Tools → Port doctor finds free ports in one click."*
 
-Another web server or database already listens there: Laragon, XAMPP, WAMP, IIS, Skype, another Locarust. Either stop it, or open **Settings → Port doctor → Check ports**: it shows who holds each port, and **Use the suggested ports** saves free ones in one click.
+Another web server or database already listens there: Laragon, XAMPP, WAMP, IIS, Skype, another Locarust. Either stop it, or open **LR Tools → Port doctor → Check ports**: it shows who holds each port, and **Use the suggested ports** saves free ones in one click.
 
 ## A service keeps crashing
 

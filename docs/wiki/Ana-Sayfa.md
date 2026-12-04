@@ -13,6 +13,7 @@
 | **[Kurulum](Kurulum)** | İndirme, kurulum, ilk açılış |
 | **[Hızlı başlangıç](Hızlı-Başlangıç)** | Beş dakikada ilk siteniz |
 | **[Projeler](Projeler)** | Yeni proje, adresler, proje başına PHP, silme |
+| **[Laragon / XAMPP'tan geçiş](Laragon-XAMPP-Taşıma)** | Laragon, XAMPP ya da WampServer'daki projeleri ve veritabanlarını klonlayın |
 | **[Uygulamalar](Uygulamalar)** | WordPress, Joomla, Drupal, CPalius, phpBB, MyBB… tek tıkla |
 | **[Yapılandırma](Yapılandırma)** | PHP, MySQL, nginx, Apache, PostgreSQL, Redis, Memcached, Mailpit ayarları |
 | **[Sorun giderme](Sorun-Giderme)** | Bir şey açılmadığında |

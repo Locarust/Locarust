@@ -4,7 +4,7 @@ Serve every project on `https://<project>.slw` with a certificate your browser t
 
 ## Turn it on
 
-**Settings → Local HTTPS → Also serve projects over https://**.
+**LR Tools → SSL certificates → Also serve projects over https://**.
 
 1. Locarust creates a local certificate authority (`etc\ssl\ca.crt`) — once.
 2. Windows asks you to trust it (current user only, no admin rights). Accept.
@@ -12,6 +12,12 @@ Serve every project on `https://<project>.slw` with a certificate your browser t
 4. Services restart; projects open on `https://` (port 443 by default, Settings → Ports → HTTPS).
 
 If you declined the prompt, press **Trust the certificate**.
+
+## Only some projects
+
+Leave the switch off and tick **HTTPS** next to the projects you want in the same table. Only those get a certificate and open on `https://`; the rest stay on `http://`.
+
+**Renew** throws a project's certificate away and makes a new one (for example after you changed the domain suffix, or a browser keeps an old one).
 
 ## Firefox
 

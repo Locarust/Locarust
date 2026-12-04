@@ -13,12 +13,13 @@
 | **[Installation](Installation)** | Download, install, first start |
 | **[Quick start](Quick-start)** | Your first site in five minutes |
 | **[Projects](Projects)** | New project, addresses, PHP per project, delete |
+| **[Moving from Laragon / XAMPP](Moving-from-Laragon-or-XAMPP)** | Clone projects and databases from Laragon, XAMPP or WampServer |
 | **[Apps](Apps)** | WordPress, Joomla, Drupal, CPalius, phpBB, MyBB… in one click |
 | **[Configuration](Configuration)** | PHP, MySQL, nginx, Apache, PostgreSQL, Redis, Memcached, Mailpit settings |
 | **[Components and PHP extensions](Components-and-PHP-extensions)** | Versions, extensions, ionCube |
 | **[Databases](Databases)** | MySQL, MariaDB, PostgreSQL, Redis, connecting from apps |
 | **[Backups](Backups)** | Project + database backups and restore |
-| **[Local HTTPS](Local-HTTPS)** | `https://project.slw` with a local certificate authority |
+| **[Local HTTPS](Local-HTTPS)** | `https://project.slw` for every project or only the ones you pick |
 | **[Command line](Command-line)** | php, composer, mysql… in any terminal |
 | **[Settings](Settings)** | Language, ports, startup, profiles, updates, tray |
 | **[Troubleshooting](Troubleshooting)** | When something does not start |

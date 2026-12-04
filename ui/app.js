@@ -511,6 +511,7 @@ $("s-ssl").addEventListener("change", async (event) => {
   try {
     await run(null, "set_ssl", { on: event.target.checked }, event.target.checked ? t("Preparing certificates (Windows may ask for confirmation)…") : t("Turning HTTPS off…"));
     refreshOverview();
+    refreshSsl().catch(reportError);
   } catch { event.target.checked = !event.target.checked; }
 });
 $("trust-ca").addEventListener("click", (event) => run(event.currentTarget, "trust_ca", {}, t("Waiting for Windows confirmation…")).then(refreshOverview).catch(() => {}));
@@ -567,7 +568,7 @@ function deployBusy(on) {
 async function openDeploy(name, clone) {
   deploy = { name, clone, changes: [] };
   const info = clone ? null : await invoke("deploy_info", { name });
-  const r = info?.remote || { protocol: "sftp", host: "", port: 22, user: "", path: "/public_html", key_file: "", insecure_tls: false };
+  const r = info?.remote || { protocol: "sftp", host: "", port: 22, user: "", path: "", key_file: "", insecure_tls: false };
   $("deploy-title").textContent = clone ? t("New project from a server") : t("{name} · server", { name });
   document.querySelectorAll("#deploy-form [data-clone-only]").forEach((el) => { el.hidden = !clone; });
   $("dp-name").required = clone;
@@ -576,7 +577,7 @@ async function openDeploy(name, clone) {
   $("dp-host").value = r.host;
   $("dp-port").value = r.port || "";
   $("dp-user").value = r.user;
-  $("dp-path").value = r.path;
+  deploy.path = r.path; // kept as saved; new connections use the server's login folder
   $("dp-key").value = r.key_file;
   $("dp-insecure").checked = r.insecure_tls;
   $("dp-pass").value = "";
@@ -596,7 +597,7 @@ async function openDeploy(name, clone) {
 function remoteFromForm() {
   return {
     protocol: $("dp-protocol").value, host: $("dp-host").value.trim(), port: Number($("dp-port").value) || 0,
-    user: $("dp-user").value.trim(), path: $("dp-path").value.trim(), key_file: $("dp-key").value.trim(),
+    user: $("dp-user").value.trim(), path: deploy.path || "", key_file: $("dp-key").value.trim(),
     insecure_tls: $("dp-insecure").checked,
   };
 }
@@ -614,7 +615,9 @@ $("deploy-form").addEventListener("submit", async (event) => {
       return;
     }
     await run(null, "deploy_save", { name: deploy.name, remote, password: password || null });
-    $("dp-server").textContent = `${remote.protocol}://${remote.user}@${remote.host}${remote.path}`;
+    const saved = (await invoke("deploy_info", { name: deploy.name }))?.remote || remote;
+    deploy.path = saved.path;
+    $("dp-server").textContent = `${saved.protocol}://${saved.user}@${saved.host}${saved.path}`;
     $("dp-forget").hidden = false;
     deployView("changes");
     refreshOverview();
@@ -702,6 +705,232 @@ listen("deploy-progress", (e) => {
 });
 // No closing with Esc during a transfer.
 $("deploy-dialog").addEventListener("cancel", (e) => { if (!$("dp-progress").hidden) e.preventDefault(); });
+
+// ---------- Clone from Laragon / XAMPP / WampServer ----------
+// The other program is only read: folders are copied, databases are exported (from a copy of the
+// data folder when the server is stopped) and checked after the import.
+
+// The programs Locarust can import from, with the folder they usually install to.
+const IMPORT_KINDS = { laragon: ["Laragon", "C:\\laragon"], xampp: ["XAMPP", "C:\\xampp"], wamp: ["WampServer", "C:\\wamp64"] };
+let imp = null;
+let importFound = null; // installs found on this computer: [{ kind, root }]
+let importKind = "";
+
+function importView(view) {
+  for (const id of ["im-review", "im-done"]) $(id).hidden = id !== `im-${view}`;
+  $("im-progress").hidden = view !== "busy";
+}
+
+const foundRoots = (kind) => (importFound || []).filter((f) => f.kind === kind).map((f) => f.root);
+
+async function showImportPane() {
+  if (!importFound) {
+    $("im-kinds").innerHTML = `<p class="hint">${esc(t("Looking for installs…"))}</p>`;
+    try { importFound = await invoke("import_sources"); } catch { importFound = []; }
+  }
+  renderImportKinds();
+}
+
+function renderImportKinds() {
+  $("im-kinds").innerHTML = Object.entries(IMPORT_KINDS).map(([id, [name]]) => {
+    const roots = foundRoots(id);
+    const note = roots.length ? t("Found: {path}", { path: roots.join(", ") }) : t("Not found in the usual folders");
+    return `<button type="button" class="im-source im-kind" data-kind="${id}" aria-pressed="${id === importKind}"><strong>${esc(name)}</strong><span>${esc(note)}</span></button>`;
+  }).join("");
+  $("im-where").hidden = !importKind;
+}
+
+$("im-kinds").addEventListener("click", (e) => {
+  const b = e.target.closest("[data-kind]");
+  if (!b) return;
+  importKind = b.dataset.kind;
+  const [name, guess] = IMPORT_KINDS[importKind];
+  const roots = foundRoots(importKind);
+  renderImportKinds();
+  $("im-where-hint").textContent = roots.length
+    ? t("{name} was found here. Scan it, or choose another folder.", { name })
+    : t("{name} is not in its usual folder. Choose the folder it is installed in.", { name });
+  $("im-path").value = roots[0] || guess;
+  $("im-path").placeholder = guess;
+  $("im-path").focus();
+});
+$("im-browse").addEventListener("click", async () => {
+  try {
+    const path = await invoke("pick_folder", { start: $("im-path").value.trim() });
+    if (path) $("im-path").value = path;
+  } catch (e) { say(String(e), "error"); }
+});
+$("im-folder").addEventListener("submit", (e) => { e.preventDefault(); const p = $("im-path").value.trim(); if (p) scanImport(p); });
+$("im-back").addEventListener("click", () => $("import-dialog").close());
+$("im-logs").addEventListener("click", () => invoke("open", { target: "logs" }).catch((e) => say(String(e), "error")));
+
+async function scanImport(root) {
+  importView("busy");
+  if (!$("import-dialog").open) $("import-dialog").showModal();
+  $("im-bar").removeAttribute("value");
+  $("im-step").textContent = t("Reading {path}…", { path: root });
+  try {
+    imp = await invoke("import_scan", { root });
+  } catch (e) {
+    $("import-dialog").close();
+    say(String(e), "error");
+    return;
+  }
+  renderImport();
+  importView("review");
+  document.querySelector("#im-review .im-scroll").scrollTop = 0;
+}
+
+const sameName = (a, b) => (a || "").toLowerCase() === (b || "").toLowerCase();
+
+/** "blog, shop" for the projects that use a database. */
+function importUsers(db) {
+  return imp.projects.filter((p) => sameName(p.database, db)).map((p) => p.folder).join(", ");
+}
+
+/** Ticks a project's database (on the server in use, otherwise the first one that has it). */
+function tickDatabase(name) {
+  if (!name) return;
+  const order = [...imp.servers.keys()].sort((a, b) => imp.servers[b].main - imp.servers[a].main);
+  for (const i of order) {
+    const j = imp.servers[i].databases.findIndex((d) => sameName(d.name, name));
+    if (j >= 0) {
+      const box = document.querySelector(`#im-servers input[data-s="${i}"][data-db="${j}"]`);
+      if (box) box.checked = true;
+      return;
+    }
+  }
+}
+
+function renderImport() {
+  const tld = overview.settings?.tld || "slw";
+  $("im-summary").textContent = t("{source} in {path}: {projects} project folders, {servers} database servers.",
+    { source: imp.label, path: imp.root, projects: imp.projects.length, servers: imp.servers.length });
+  $("im-projects").innerHTML = imp.projects.map((p, i) => {
+    const target = p.php ? versionLabel(p.php) : t("default PHP");
+    let php = p.phpSource ? `PHP ${p.phpSource} → ${target}` : target;
+    if (p.phpInstall) php += ` · ${t("will be downloaded")}`;
+    if (p.phpSource && !p.phpExact) php += ` · ${t("closest available")}`;
+    const notes = [];
+    if (p.database) notes.push(t("database {name}", { name: p.database }));
+    if (p.domains.length) notes.push(p.domains.join(", "));
+    return `<div class="im-row">
+      <input type="checkbox" data-p="${i}"${p.checked ? " checked" : ""} aria-label="${esc(p.folder)}">
+      <div><b>${esc(p.folder)}</b> <span class="im-meta">${esc(p.stack)} · ${bytes(p.size)}</span>
+        <div class="im-meta">${esc(php)}${notes.length ? ` · ${esc(notes.join(" · "))}` : ""}</div>
+        ${p.root ? `<div class="im-meta im-note">${esc(t("Served from {path} there; Locarust picks the web folder itself (public, web or the project folder).", { path: p.root }))}</div>` : ""}</div>
+      <label class="field-inline"><input data-name="${i}" value="${esc(p.name)}" spellcheck="false" autocomplete="off" aria-label="${esc(t("Project name"))}"><span class="suffix">.${esc(tld)}</span></label>
+    </div>`;
+  }).join("") || `<p class="hint dp-empty">${esc(t("No project folders."))}</p>`;
+
+  $("im-servers").innerHTML = imp.servers.map((s, i) => {
+    const state = s.running ? t("running, read directly") : t("stopped, a copy of its data ({size}) will be read", { size: bytes(s.dataSize) });
+    const dbs = s.databases.map((d, j) => {
+      const used = importUsers(d.name);
+      return `<label class="im-db" title="${esc(d.name)}"><input type="checkbox" data-s="${i}" data-db="${j}">
+        <span class="im-dbname">${esc(d.name)}</span>${used ? `<span class="im-used">${esc(used)}</span>` : ""}<span class="num">${bytes(d.size)}</span></label>`;
+    }).join("");
+    return `<div class="im-server">
+      <div class="im-server-head">
+        <strong>${esc(s.label)}</strong>
+        <span class="im-meta grow">${esc(state)}${s.main ? ` · ${esc(t("in use"))}` : ""}</span>
+        ${s.running ? `<label class="row"><span class="im-meta">${esc(t("root password"))}</span><input type="password" data-pw="${i}" value="${esc(s.password)}" autocomplete="off"></label>` : ""}
+        <button class="btn btn-quiet" type="button" data-all="${i}">${esc(t("Select all"))}</button>
+        <button class="btn btn-quiet" type="button" data-none="${i}">${esc(t("Clear"))}</button>
+      </div>
+      <div class="im-dbs">${dbs || `<span class="hint">${esc(t("No databases."))}</span>`}</div>
+    </div>`;
+  }).join("") || `<p class="hint">${esc(t("No MySQL/MariaDB data was found."))}</p>`;
+  imp.projects.forEach((p) => { if (p.checked) tickDatabase(p.database); });
+  updateImport();
+}
+
+function importPlan() {
+  const projects = [...document.querySelectorAll("#im-projects input[data-p]:checked")].map((box) => {
+    const p = imp.projects[box.dataset.p];
+    return { folder: p.folder, name: document.querySelector(`#im-projects input[data-name="${box.dataset.p}"]`).value.trim(), php: p.php };
+  });
+  const servers = imp.servers.map((s, i) => ({
+    id: s.id,
+    password: document.querySelector(`#im-servers input[data-pw="${i}"]`)?.value ?? s.password,
+    databases: [...document.querySelectorAll(`#im-servers input[data-s="${i}"]:checked`)].map((box) => s.databases[box.dataset.db].name),
+  })).filter((s) => s.databases.length);
+  return { root: imp.root, projects, servers };
+}
+
+function updateImport() {
+  const plan = importPlan();
+  const dbCount = plan.servers.reduce((n, s) => n + s.databases.length, 0);
+  const names = plan.projects.map((p) => p.name);
+  const valid = /^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/;
+  let warn = "";
+  if (names.some((n) => !valid.test(n))) warn = t("A project name may only contain lowercase letters (a-z), digits and hyphens.");
+  else if (new Set(names).size !== names.length) warn = t("Two projects have the same name.");
+  else if (dbCount && !imp.target.running) warn = t("Start the services first: databases are imported into Locarust's running MySQL/MariaDB.");
+  const toMaria = /mariadb/i.test(imp.target.mysql || "");
+  const mixed = plan.servers.some((s) => imp.servers.find((x) => x.id === s.id).mariadb !== toMaria);
+  const info = !warn && mixed ? t("MySQL and MariaDB differ in places; what had to be adapted is listed in the report.") : "";
+  const projectBytes = plan.projects.reduce((n, p) => n + imp.projects.find((x) => x.folder === p.folder).size, 0);
+  const dbBytes = plan.servers.reduce((n, s) => {
+    const server = imp.servers.find((x) => x.id === s.id);
+    return n + server.databases.filter((d) => s.databases.includes(d.name)).reduce((m, d) => m + d.size, 0);
+  }, 0);
+  $("im-size").textContent = t("About {size} will be copied (projects {projects}, databases {databases}).",
+    { size: bytes(projectBytes + dbBytes), projects: bytes(projectBytes), databases: bytes(dbBytes) });
+  $("im-warn").textContent = warn || info;
+  $("im-warn").hidden = !(warn || info);
+  $("im-start").disabled = !!warn || (!plan.projects.length && !dbCount);
+  $("im-start").querySelector("span").textContent = t("Clone {projects} projects and {databases} databases", { projects: plan.projects.length, databases: dbCount });
+}
+
+$("im-projects").addEventListener("change", (e) => {
+  const box = e.target.closest("input[data-p]");
+  if (box?.checked) tickDatabase(imp.projects[box.dataset.p].database);
+  updateImport();
+});
+$("im-projects").addEventListener("input", updateImport);
+for (const [id, on] of [["im-pall", true], ["im-pnone", false]]) {
+  $(id).addEventListener("click", () => {
+    document.querySelectorAll("#im-projects input[data-p]").forEach((box) => {
+      box.checked = on;
+      if (on) tickDatabase(imp.projects[box.dataset.p].database);
+    });
+    updateImport();
+  });
+}
+$("im-servers").addEventListener("change", updateImport);
+$("im-servers").addEventListener("click", (e) => {
+  const all = e.target.closest("[data-all]");
+  const none = e.target.closest("[data-none]");
+  const i = (all || none)?.dataset.all ?? (all || none)?.dataset.none;
+  if (i === undefined) return;
+  document.querySelectorAll(`#im-servers input[data-s="${i}"]`).forEach((box) => { box.checked = !!all; });
+  updateImport();
+});
+
+$("im-start").addEventListener("click", async () => {
+  const plan = importPlan();
+  importView("busy");
+  $("im-bar").value = 0;
+  $("im-step").textContent = t("Starting…");
+  try {
+    const result = await invoke("import_run", { plan });
+    $("im-report").textContent = result.report;
+    importView("done");
+    say(t("Cloning finished; the report is saved in the logs folder."), "ok");
+    refreshOverview();
+  } catch (e) {
+    importView("review");
+    say(String(e), "error");
+  }
+});
+listen("import-progress", (e) => {
+  const { pct, text } = e.payload;
+  if (pct === null || pct === undefined) $("im-bar").removeAttribute("value"); else $("im-bar").value = pct;
+  $("im-step").textContent = text;
+});
+// No closing with Esc while it works.
+$("import-dialog").addEventListener("cancel", (e) => { if (!$("im-progress").hidden) e.preventDefault(); });
 
 // ---------- Database manager ----------
 
@@ -806,6 +1035,56 @@ $("cron-form").addEventListener("submit", async (event) => {
   } catch { /* message shown */ }
 });
 
+// ---------- LR Tools ----------
+
+const logsOpen = () => !$("view-tools").hidden && !$("pane-logs").hidden;
+
+function showPane(name) {
+  for (const b of document.querySelectorAll(".tool-nav [data-pane]")) {
+    if (b.dataset.pane === name) b.setAttribute("aria-current", "page"); else b.removeAttribute("aria-current");
+    $(`pane-${b.dataset.pane}`).hidden = b.dataset.pane !== name;
+  }
+  if (name === "logs") refreshLogs().catch(reportError);
+  if (name === "ssl") refreshSsl().catch(reportError);
+  if (name === "import") showImportPane();
+  watchLogs();
+}
+document.querySelector(".tool-nav").addEventListener("click", (e) => {
+  const b = e.target.closest("[data-pane]");
+  if (b) showPane(b.dataset.pane);
+});
+
+// ---------- SSL certificates ----------
+
+async function refreshSsl() {
+  const ssl = await invoke("ssl_projects");
+  $("ssl-projects").innerHTML = ssl.projects.map((p) => {
+    const made = p.made ? t("made {date}", { date: new Date(p.made * 1000).toLocaleDateString(locale, { dateStyle: "medium" }) }) : t("none yet");
+    const box = ssl.all
+      ? `<span class="hint">${esc(t("on (all projects)"))}</span>`
+      : `<label class="check"><input type="checkbox" data-ssl-project="${esc(p.name)}" aria-label="${esc(`HTTPS: ${p.name}`)}"${p.on ? " checked" : ""}> ${esc(t("on"))}</label>`;
+    return `<tr><td><span class="p-name">${esc(p.name)}</span><span class="p-url">${esc(p.url)}</span>${p.own ? `<span class="p-url">${esc(t("Uses its own config file: add the HTTPS lines there."))}</span>` : ""}</td>
+      <td>${box}</td><td class="hint">${esc(made)}</td>
+      <td><button class="btn btn-quiet" type="button" data-ssl-renew="${esc(p.name)}"${p.made ? "" : " disabled"}>${icon("refresh")}${esc(t("Renew"))}</button></td></tr>`;
+  }).join("") || `<tr><td colspan="4" class="hint">${esc(t("No projects yet."))}</td></tr>`;
+}
+
+$("ssl-projects").addEventListener("change", async (e) => {
+  const box = e.target.closest("[data-ssl-project]");
+  if (!box) return;
+  try {
+    await run(null, "set_project_ssl", { name: box.dataset.sslProject, on: box.checked },
+      box.checked ? t("Preparing certificates (Windows may ask for confirmation)…") : t("Turning HTTPS off…"));
+  } catch { box.checked = !box.checked; }
+  refreshSsl().catch(reportError);
+});
+$("ssl-projects").addEventListener("click", async (e) => {
+  const b = e.target.closest("[data-ssl-renew]");
+  if (!b) return;
+  try { await run(b, "renew_cert", { name: b.dataset.sslRenew }, t("Making a new certificate…")); } catch { /* message shown */ }
+  refreshSsl().catch(reportError);
+});
+
 // ---------- Logs ----------
 
 let logTimer = null;
@@ -834,7 +1113,7 @@ async function showLog() {
 
 function watchLogs() {
   clearInterval(logTimer);
-  if ($("view-logs").hidden || document.hidden) return;
+  if (!logsOpen() || document.hidden) return;
   logTimer = setInterval(() => showLog().catch(() => {}), 2000);
 }
 
@@ -1161,7 +1440,8 @@ function selectTab(tab) {
     $(x.getAttribute("aria-controls")).hidden = !on;
   }
   tab.focus();
-  if (tab.id === "tab-logs") refreshLogs().catch(reportError);
+  if (tab.id === "tab-tools" && logsOpen()) refreshLogs().catch(reportError);
+  if (tab.id === "tab-tools" && !$("pane-ssl").hidden) refreshSsl().catch(reportError);
   watchLogs();
 }
 tabs.forEach((tab, i) => {
@@ -1221,7 +1501,25 @@ async function startLanguage() {
     document.addEventListener("visibilitychange", ask);
     window.addEventListener("focus", ask);
     ask();
+  } else {
+    showWhatsNew(); // not on the first run: the language is chosen first
   }
+}
+
+// ---------- What's new (once, after an update) ----------
+
+async function showWhatsNew() {
+  const notes = await invoke("whats_new").catch(() => []);
+  if (!notes.length) return;
+  $("notes-title").textContent = t("What's new in Locarust {version}", { version: notes[0].version });
+  $("notes-list").innerHTML = notes.map((n) => `${notes.length > 1 ? `<h3>${esc(n.version)}</h3>` : ""}<ul>${n.items.map((i) =>
+    `<li><strong>${esc(i.title)}</strong><span>${esc(i.text)}</span></li>`).join("")}</ul>`).join("");
+  const dialog = $("notes-dialog");
+  dialog.addEventListener("close", () => invoke("notes_seen").catch(() => {}), { once: true });
+  // The window may start hidden in the tray: open it when it is actually seen.
+  const open = () => { if (!document.hidden && !dialog.open) { dialog.showModal(); requestAnimationFrame(() => { $("notes-list").scrollTop = 0; }); document.removeEventListener("visibilitychange", open); } };
+  document.addEventListener("visibilitychange", open);
+  open();
 }
 
 $("projects").innerHTML = Array.from({ length: 3 }, () =>

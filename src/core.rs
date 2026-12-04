@@ -1,6 +1,6 @@
 //! UI-independent core: versions, settings, projects, hosts and services.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::net::{SocketAddr, TcpStream};
 use std::os::windows::process::CommandExt;
@@ -260,6 +260,10 @@ pub struct Settings {
     pub php_ext: BTreeMap<String, bool>,
     /// Projects that run a PHP version other than the default: project -> version folder.
     pub project_php: BTreeMap<String, String>,
+    /// Projects served over HTTPS while the global switch (`ssl`) is off.
+    pub ssl_projects: BTreeSet<String>,
+    /// The last version whose release notes were shown ("" = a version before 0.8.0).
+    pub notes_seen: String,
     /// Saved version sets: profile -> (service -> version, "web" -> server).
     pub profiles: BTreeMap<String, BTreeMap<String, String>>,
     /// Basic settings that differ from CONF_FIELDS defaults, plus "extra": section -> key -> value.
@@ -364,6 +368,12 @@ impl Settings {
             s.set_port(key, value.unwrap_or(*default));
         }
         s.autostart = json["autostart"].as_bool().unwrap_or(false);
+        // A new install (no settings yet) has nothing to catch up on.
+        s.notes_seen = match json["notes_seen"].as_str() {
+            Some(v) => v.to_string(),
+            None if json.is_null() => crate::update::CURRENT.to_string(),
+            None => String::new(),
+        };
         s.ssl = json["ssl"].as_bool().unwrap_or(false);
         s.php_ext = serde_json::from_value(json["php_ext"].clone()).unwrap_or_default();
         s.project_php = json["projects"]
@@ -374,6 +384,10 @@ impl Settings {
                     .filter(|(k, v)| valid_name(k) && !v.is_empty())
                     .collect()
             })
+            .unwrap_or_default();
+        s.ssl_projects = json["projects"]
+            .as_object()
+            .map(|o| o.iter().filter(|(k, v)| valid_name(k) && v["ssl"].as_bool() == Some(true)).map(|(k, _)| k.clone()).collect())
             .unwrap_or_default();
         s.profiles = serde_json::from_value(json["profiles"].clone()).unwrap_or_default();
         s.conf = serde_json::from_value(json["conf"].clone()).unwrap_or_default();
@@ -400,10 +414,16 @@ impl Settings {
             map.insert(key.to_string(), self.port_of(key).into());
         }
         map.insert("autostart".into(), self.autostart.into());
+        map.insert("notes_seen".into(), self.notes_seen.clone().into());
         map.insert("ssl".into(), self.ssl.into());
         map.insert("php_ext".into(), serde_json::to_value(&self.php_ext).unwrap_or_default());
-        let projects: serde_json::Map<_, _> =
-            self.project_php.iter().map(|(k, v)| (k.clone(), serde_json::json!({ "php": v }))).collect();
+        let mut projects = serde_json::Map::new();
+        for (k, v) in &self.project_php {
+            projects.insert(k.clone(), serde_json::json!({ "php": v }));
+        }
+        for k in &self.ssl_projects {
+            projects.entry(k.clone()).or_insert_with(|| serde_json::json!({}))["ssl"] = true.into();
+        }
         map.insert("projects".into(), projects.into());
         map.insert("profiles".into(), serde_json::to_value(&self.profiles).unwrap_or_default());
         map.insert("conf".into(), serde_json::to_value(&self.conf).unwrap_or_default());
@@ -459,9 +479,19 @@ impl Settings {
         pools
     }
 
+    /// Is this project served over HTTPS (everything, or just this one)?
+    pub fn https(&self, project: &str) -> bool {
+        self.ssl || self.ssl_projects.contains(project)
+    }
+
+    /// Does the web server listen on the HTTPS port at all?
+    pub fn any_https(&self) -> bool {
+        self.ssl || !self.ssl_projects.is_empty()
+    }
+
     pub fn url(&self, project: &str) -> String {
         let tld = tld();
-        match (self.ssl, self.port, self.https_port) {
+        match (self.https(project), self.port, self.https_port) {
             (true, _, 443) => format!("https://{project}.{tld}/"),
             (true, _, p) => format!("https://{project}.{tld}:{p}/"),
             (false, 80, _) => format!("http://{project}.{tld}/"),
@@ -828,7 +858,7 @@ pub fn nginx_site(home: &Path, settings: &Settings, name: &str) -> String {
     let pool = settings.pool_of(home, name);
     let port = settings.port;
     let tld = tld();
-    let ssl = if settings.ssl {
+    let ssl = if settings.https(name) {
         let (crt, key) = crate::ssl::site_files(home, name);
         format!(
             "        listen 127.0.0.1:{} ssl;\n        ssl_certificate \"{}\";\n        ssl_certificate_key \"{}\";\n",
@@ -879,7 +909,7 @@ fn nginx_conf(home: &Path, nginx_dir: &Path, settings: &Settings) -> String {
             Err(_) => nginx_site(home, settings, name),
         })
         .collect();
-    let default_ssl = if settings.ssl {
+    let default_ssl = if settings.any_https() {
         let (crt, key) = crate::ssl::site_files(home, "localhost");
         format!(
             "        listen 127.0.0.1:{} ssl default_server;\n        ssl_certificate \"{}\";\n        ssl_certificate_key \"{}\";\n",
@@ -894,7 +924,7 @@ fn nginx_conf(home: &Path, nginx_dir: &Path, settings: &Settings) -> String {
     let basics = settings.render_conf("nginx");
     let www = slash(&home.join("www"));
     // localhost answers on https too (the browser may switch to it by itself).
-    let localhost_ssl = if settings.ssl {
+    let localhost_ssl = if settings.any_https() {
         let (crt, key) = crate::ssl::site_files(home, "localhost");
         format!(
             "        listen 127.0.0.1:{} ssl;\n        ssl_certificate \"{}\";\n        ssl_certificate_key \"{}\";\n",
@@ -1183,8 +1213,9 @@ pub(crate) fn write_web_conf(home: &Path, settings: &Settings) -> Result<(), Str
             write(&home.join(file), text)?;
         }
     }
-    if settings.ssl {
-        crate::ssl::ensure_all(home, &projects(home))?;
+    if settings.any_https() {
+        let names: Vec<String> = projects(home).into_iter().filter(|p| settings.https(p)).collect();
+        crate::ssl::ensure_all(home, &names)?;
     }
     crate::dbadmin::sync(home, settings)?;
     if settings.web == "apache" {
@@ -1260,12 +1291,12 @@ impl Stack {
             ports.push(settings.db_port);
         }
         ports.extend(crate::services::extra_ports(settings));
-        if settings.ssl {
+        if settings.any_https() {
             ports.push(settings.https_port);
         }
         if let Some(port) = ports.into_iter().find(|p| port_busy(*p)) {
             return Err(match crate::win::port_user(port) {
-                Some((pid, program)) => t!("Port {port} is used by {program} (PID {pid}). Settings → Port doctor finds free ports in one click.",
+                Some((pid, program)) => t!("Port {port} is used by {program} (PID {pid}). LR Tools → Port doctor finds free ports in one click.",
                     port = port, program = program, pid = pid),
                 None => t!("Port {port} is used by another program (Laragon/XAMPP may be running).", port = port),
             });
@@ -1436,6 +1467,17 @@ impl Stack {
     }
 
     /// Refreshes the config after a new project: nginx without downtime, Apache with a quick restart.
+    /// Rewrites the web server config for the current project list and reloads it. `project_php`:
+    /// the projects' PHP choices as saved (a new project on an already running version needs it).
+    pub fn reload_with(&mut self, project_php: &BTreeMap<String, String>) -> Result<(), String> {
+        self.settings.project_php = project_php.clone();
+        self.reload()
+    }
+
+    pub fn set_ssl_projects(&mut self, projects: &BTreeSet<String>) {
+        self.settings.ssl_projects = projects.clone();
+    }
+
     pub fn reload(&mut self) -> Result<(), String> {
         write_web_conf(&self.home, &self.settings)?;
         if self.settings.web == "apache" {
@@ -1488,6 +1530,23 @@ mod tests {
         for bad in ["", "-a", "a-", "A", "a b", "a.b", "..", "a\nb", "ş", "a';b"] {
             assert!(!valid_name(bad), "{bad:?}");
         }
+    }
+
+    #[test]
+    fn https_for_one_project() {
+        let dir = std::env::temp_dir().join(format!("locarust-https-one-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let mut s = Settings::load(&dir);
+        s.ssl_projects.insert("shop".into());
+        s.project_php.insert("shop".into(), "php-8.3".into());
+        s.save(&dir).unwrap();
+        let back = Settings::load(&dir);
+        fs::remove_dir_all(&dir).unwrap();
+        assert!(back.ssl_projects.contains("shop") && back.project_php.contains_key("shop"));
+        assert!(back.https("shop") && !back.https("blog") && back.any_https());
+        assert!(back.url("shop").starts_with("https://") && back.url("blog").starts_with("http://"));
+        assert!(nginx_site(&dir, &back, "shop").contains(" ssl;"));
+        assert!(!nginx_site(&dir, &back, "blog").contains(" ssl;"));
     }
 
     #[test]

@@ -13,6 +13,7 @@ Paket **nginx**, **PHP** ve **MySQL 8.4** ile gelir. Apache, diğer PHP sürüml
 ## Neler yapar
 
 - **Sürüm seçimi:** `bin\<servis>\<sürüm>` altındaki her klasör bir sürümdür; Bileşenler sekmesinden seçilir, servisler yeni sürümle yeniden başlar. Tepside kısa, kendine ait bir menü kalır: durum, başlat/durdur ve siteleriniz.
+- **Laragon, XAMPP ya da WampServer'dan klonlama:** projeler ve veritabanları taşınmaz, kopyalanır. Her proje PHP sürümünü, veritabanı kullanıcılarını ve parolalarını korur. Her veritabanı tablo tablo ve satır satır doğrulanır; kapalı ya da çökmüş bir MySQL, veri klasörünün kopyasından okunur. Eski kurulumunuz çalışmaya devam eder.
 - **Proje başına PHP:** her proje kendi PHP sürümüyle, yan yana çalışabilir.
 - **Otomatik siteler:** `www` altındaki her klasör `http://<klasör>.slw` adresinde açılır (yerel HTTPS açıksa `https://` ile de). `public` klasörü varsa (Laravel, Symfony) site kökü odur.
 - **Hızlı uygulama:** WordPress, Laravel, Symfony, Drupal, CodeIgniter ve CakePHP. Çatının sürümünü ve PHP sürümünü siz seçersiniz; indirme ve Composer kurulumu ilerleme çubuğuyla izlenir. Veritabanı ve ayar dosyası hazırlanır.

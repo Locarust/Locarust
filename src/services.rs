@@ -64,7 +64,7 @@ pub fn apache_site(home: &Path, settings: &Settings, name: &str) -> String {
 "#
     );
     let mut out = format!("\n<VirtualHost 127.0.0.1:{}>\n{body}</VirtualHost>\n", settings.port);
-    if settings.ssl {
+    if settings.https(name) {
         let (crt, key) = crate::ssl::site_files(home, name);
         out.push_str(&format!(
             "<VirtualHost 127.0.0.1:{}>\n{body}    SSLEngine on\n    SSLCertificateFile \"{}\"\n    SSLCertificateKeyFile \"{}\"\n</VirtualHost>\n",
@@ -117,7 +117,7 @@ pub fn apache_conf(home: &Path, settings: &Settings) -> String {
     </FilesMatch>
 "#
     );
-    let https = if settings.ssl {
+    let https = if settings.any_https() {
         let (crt, key) = crate::ssl::site_files(home, "localhost");
         format!(
             "Listen 127.0.0.1:{port}\nSSLProtocol all -SSLv3 -TLSv1 -TLSv1.1\n<VirtualHost 127.0.0.1:{port}>\n    ServerName default.invalid\n    DocumentRoot \"{empty}\"\n    SSLEngine on\n    SSLCertificateFile \"{crt}\"\n    SSLCertificateKeyFile \"{key}\"\n</VirtualHost>\n<VirtualHost 127.0.0.1:{port}>\n{localhost}    SSLEngine on\n    SSLCertificateFile \"{crt}\"\n    SSLCertificateKeyFile \"{key}\"\n</VirtualHost>\n",
@@ -258,7 +258,7 @@ fn redis(home: &Path, settings: &Settings) -> Result<Extra, String> {
     let (h, d) = (home.to_path_buf(), dir.clone());
     let make = Box::new(move || {
         let mut cmd = service(&d.join("redis-server.exe"));
-        // The Windows Redis build is Cygwin-based: a path relative to its working folder (dataedis) is the safe form.
+        // The Windows Redis build is Cygwin-based: a path relative to its working folder (data/redis) is the safe form.
         cmd.current_dir(h.join("data/redis")).arg("../../etc/redis/redis.conf").args(["--port", &port.to_string(), "--bind", "127.0.0.1", "--dir", "."]);
         log_to(&mut cmd, &h, "redis");
         cmd

@@ -19,7 +19,7 @@ pub struct Db {
 }
 
 /// The first tool found in bin (MariaDB uses the new names, MySQL the old ones).
-fn tool(dir: &Path, names: &[&str]) -> PathBuf {
+pub(crate) fn tool(dir: &Path, names: &[&str]) -> PathBuf {
     let bin = dir.join("bin");
     names
         .iter()
@@ -248,11 +248,52 @@ impl Db {
         Self::run(cmd, &format!("mysqldump {name}")).map(|_| ())
     }
 
+    /// MariaDB rather than MySQL (the folder is named mariadb-...).
+    pub fn mariadb(&self) -> bool {
+        self.dir.file_name().is_some_and(|n| n.to_string_lossy().to_lowercase().contains("mariadb"))
+    }
+
+    /// Runs SQL given on stdin (no command-line length limit, nothing visible in the process list).
+    pub fn run_sql(&self, sql: &str) -> Result<String, String> {
+        let mut cmd = self.client(&["mariadb.exe", "mysql.exe"]);
+        cmd.args(["--batch", "--raw", "--skip-column-names"]);
+        pipe_sql(cmd, sql)
+    }
+
+    /// Imports a dump and keeps going past failing statements; Ok(errors), empty when clean.
+    pub fn import_force(&self, file: &Path) -> Result<String, String> {
+        let mut cmd = self.client(&["mariadb.exe", "mysql.exe"]);
+        cmd.args(["--force", "--max-allowed-packet=1073741824"]);
+        cmd.stdin(io(fs::File::open(file), file)?);
+        let out = cmd.output().map_err(|e| format!("mysql import: {e}"))?;
+        Ok(String::from_utf8_lossy(&out.stderr).trim().to_string())
+    }
+
     pub fn import(&self, file: &Path) -> Result<(), String> {
         let mut cmd = self.client(&["mariadb.exe", "mysql.exe"]);
 
         cmd.stdin(io(fs::File::open(file), file)?);
         Self::run(cmd, "mysql import").map(|_| ())
+    }
+}
+
+/// Feeds `sql` to a mysql client on stdin and returns its output.
+pub(crate) fn pipe_sql(mut cmd: Command, sql: &str) -> Result<String, String> {
+    use std::io::Write;
+    cmd.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
+    let mut child = cmd.spawn().map_err(|e| format!("SQL: {e}"))?;
+    let mut stdin = child.stdin.take().expect("piped");
+    let input = sql.to_string();
+    // Written from a thread: a large result could otherwise fill stdout and block both sides.
+    let writer = std::thread::spawn(move || {
+        let _ = stdin.write_all(input.as_bytes());
+    });
+    let out = child.wait_with_output().map_err(|e| format!("SQL: {e}"))?;
+    let _ = writer.join();
+    if out.status.success() {
+        Ok(String::from_utf8_lossy(&out.stdout).into_owned())
+    } else {
+        Err(format!("SQL: {}", String::from_utf8_lossy(&out.stderr).trim()))
     }
 }
 

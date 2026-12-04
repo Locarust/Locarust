@@ -15,6 +15,7 @@ The installer ships **nginx**, **PHP** and **MySQL 8.4**. Everything else (Apach
 ## What it does
 
 - **Version switching:** every folder under `bin\<service>\<version>` is a version; pick one in the Components tab and running services restart on it. The tray keeps a short menu of its own: status, start/stop and your sites.
+- **Clone from Laragon, XAMPP or WampServer:** projects and databases are copied, never moved. Each project keeps its PHP version and its database users and passwords. Every database is checked table by table and row by row, and a stopped or crashed MySQL is read from a copy of its data. Your old setup keeps working.
 - **Per-project PHP:** each project can run on its own PHP version, side by side.
 - **Automatic sites:** every folder in `www` opens at `http://<folder>.slw` (and `https://` with local HTTPS on). A `public` folder (Laravel, Symfony) becomes the document root.
 - **Quick app:** WordPress, Laravel, Symfony, Drupal, CodeIgniter and CakePHP. You pick the framework version and the PHP version; a progress bar follows the download and Composer install. The database and config file are prepared for you.

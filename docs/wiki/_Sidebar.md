@@ -6,6 +6,7 @@
 
 **Using Locarust**
 - [Projects](Projects)
+- [Moving from Laragon / XAMPP](Moving-from-Laragon-or-XAMPP)
 - [Apps](Apps)
 - [Configuration](Configuration)
 - [Components and PHP extensions](Components-and-PHP-extensions)
@@ -28,6 +29,7 @@
 - [Kurulum](Kurulum)
 - [Hızlı başlangıç](Hızlı-Başlangıç)
 - [Projeler](Projeler)
+- [Laragon / XAMPP'tan geçiş](Laragon-XAMPP-Taşıma)
 - [Uygulamalar](Uygulamalar)
 - [Yapılandırma](Yapılandırma)
 - [Sunucuya yayınlama](Sunucuya-Yayınlama)

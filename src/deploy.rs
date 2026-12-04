@@ -90,7 +90,7 @@ pub fn validate(r: &Remote) -> Result<(), String> {
     if r.user.is_empty() || r.user.len() > 128 || r.user.contains(['\r', '\n']) {
         return Err(t!("Invalid user name."));
     }
-    if !r.path.starts_with('/') || r.path.contains(['\r', '\n', '\\']) || r.path.split('/').any(|p| p == "..") {
+    if !r.path.is_empty() && (!r.path.starts_with('/') || r.path.contains(['\r', '\n', '\\']) || r.path.split('/').any(|p| p == "..")) {
         return Err(t!("The server folder must start with / (e.g. /public_html)."));
     }
     Ok(())
@@ -487,6 +487,11 @@ fn project_dir(home: &Path, project: &str) -> Result<PathBuf, String> {
     if valid_name(project) && dir.is_dir() { Ok(dir) } else { Err(t!("Invalid project name.")) }
 }
 
+/// The folder the server puts this account in; it usually cannot go higher, so that is the site.
+fn login_folder(conn: &mut Conn) -> String {
+    conn.home().filter(|h| h.starts_with('/')).unwrap_or_else(|| "/".into())
+}
+
 fn open(home: &Path, project: &str) -> Result<(Config, Conn), String> {
     let config = load(home, project).ok_or_else(|| t!("This project has no server connection yet."))?;
     let (conn, _) = connect(&config.remote, &secret(home, project)?)?;
@@ -502,10 +507,13 @@ pub fn configure(home: &Path, project: &str, mut remote: Remote, password: Optio
     let mut config = load(home, project).unwrap_or_default();
     let same_server = config.remote.host == remote.host && config.remote.port == remote.port && config.remote.protocol == remote.protocol;
     remote.host_key = if same_server { config.remote.host_key.clone() } else { String::new() };
+    let (mut conn, key) = connect(&remote, &password)?;
+    if remote.path.is_empty() {
+        remote.path = login_folder(&mut conn);
+    }
     if !same_server || config.remote.path != remote.path {
         config.files.clear(); // another server or folder: the old sync state means nothing there
     }
-    let (mut conn, key) = connect(&remote, &password)?;
     if let Err(e) = conn.list_dir(&remote.path) {
         // Most FTP accounts are locked to their own folder, which they see as "/".
         return Err(match conn.home() {
@@ -676,7 +684,7 @@ pub fn download(home: &Path, project: &str, paths: &[String], progress: Progress
 
 /// A new project from a server: connects, downloads every file (local settings files too, once)
 /// and records the state.
-pub fn clone(home: &Path, project: &str, remote: Remote, password: &str, progress: Progress) -> Result<String, String> {
+pub fn clone(home: &Path, project: &str, mut remote: Remote, password: &str, progress: Progress) -> Result<String, String> {
     if !valid_name(project) {
         return Err(t!("Invalid project name."));
     }
@@ -685,6 +693,9 @@ pub fn clone(home: &Path, project: &str, remote: Remote, password: &str, progres
         return Err(t!("{name} already exists.", name = project));
     }
     let (mut conn, key) = connect(&remote, password)?;
+    if remote.path.is_empty() {
+        remote.path = login_folder(&mut conn);
+    }
     let only_always = Ignore(ALWAYS.iter().map(|s| s.to_string()).collect());
     progress(None, t!("Reading the server…"));
     let files = conn.tree(&remote.path, &only_always, progress)?;

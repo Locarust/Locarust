@@ -32,4 +32,4 @@ Proje satırındaki ↗ simgesine tıklayın ya da `http://magaza.slw` adresine 
 - Bu projeye farklı PHP: [Projeler → Proje başına PHP](Projeler#proje-başına-php).
 - Yükleme sınırını artırma: [Yapılandırma](Yapılandırma).
 - Terminalde `php`, `composer`, `mysql`: Ayarlar → Komut satırı ([Command line](Command-line)).
-- `https://magaza.slw`: Ayarlar → Yerel HTTPS ([Local HTTPS](Local-HTTPS)).
+- `https://magaza.slw`: LR Tools → SSL sertifikaları ([Local HTTPS](Local-HTTPS)).

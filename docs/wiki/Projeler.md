@@ -53,7 +53,7 @@ Proje ayarları → **Projeyi sil** → onaylamak için tekrar tıklayın. Locar
 3. *Veritabanını da sil* işaretliyse veritabanını siler,
 4. hosts kaydını (tek yönetici onayı), sertifikayı ve projeye özel ayarları kaldırır.
 
-İstediğiniz zaman **Yedekler** sekmesinden geri yükleyebilirsiniz.
+İstediğiniz zaman **LR Tools → Yedekler** bölümünden geri yükleyebilirsiniz.
 
 ## hosts dosyası
 

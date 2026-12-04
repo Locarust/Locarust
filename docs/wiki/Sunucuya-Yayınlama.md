@@ -6,7 +6,7 @@
 
 ## Projeyi bağlayın
 
-Genel bakış → proje ayarları → **Sunucu → Sunucuya bağla (FTP / SFTP)**. Protokol (**SFTP** ya da **FTPS** önerilir), sunucu, port (SFTP 22, FTP 21), kullanıcı, parola ve sunucu klasörü (genelde `/public_html`). **Kaydet ve dene** önce bağlanır, çalışırsa kaydeder. Parola Windows kullanıcınıza özel şifrelenir; SFTP sunucu anahtarı hatırlanır ve değişirse bağlanılmaz.
+Genel bakış → proje ayarları → **Sunucu → Sunucuya bağla (FTP / SFTP)**. Protokol (**SFTP** ya da **FTPS** önerilir), sunucu, port (SFTP 22, FTP 21), kullanıcı ve parola. Klasör sorulmaz: Locarust, sunucunun bu hesabı giriş yaptığında açtığı klasörde çalışır. **Kaydet ve dene** önce bağlanır, çalışırsa kaydeder. Parola Windows kullanıcınıza özel şifrelenir; SFTP sunucu anahtarı hatırlanır ve değişirse bağlanılmaz.
 
 Paylaşımlı hostingte FTPS sertifikası çoğu zaman sunucunun kendi adına verilmiştir; sertifika hatası alırsanız *Başka bir ad için verilmiş sertifikayı kabul et* kutusunu işaretleyin.
 

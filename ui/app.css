@@ -502,3 +502,71 @@ legend { padding: 0; margin-bottom: 8px; font-size: 13px; font-weight: 650; }
 .creds-wide { grid-column: 1 / -1; margin: 0 0 4px; }
 #dbpass { width: 240px; }
 .dbpass { margin: 0 0 18px; }
+
+/* Clone from Laragon / XAMPP / WampServer */
+.import-dialog { width: min(880px, 95vw); }
+.im-body { display: grid; gap: 10px; min-height: 0; }
+.im-body[hidden] { display: none; }
+.im-sources { display: grid; gap: 8px; }
+.im-source { display: flex; align-items: center; gap: 12px; padding: 10px 14px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel); text-align: left; cursor: pointer; font: inherit; color: inherit; }
+.im-source:hover { background: var(--plate-hover); border-color: var(--rust); }
+.im-source strong { min-width: 110px; }
+.im-source span { color: var(--muted); font: 12.5px ui-monospace, "Cascadia Mono", Consolas, monospace; }
+#im-folder input { flex: 1; min-width: 220px; }
+.im-ask { font-size: 13px; font-weight: 600; margin: 6px 0 2px; }
+.im-kinds { display: grid; gap: 8px; max-width: 720px; }
+.im-kind[aria-pressed="true"] { border-color: var(--rust); box-shadow: inset 3px 0 0 var(--rust); background: var(--plate); }
+.im-where { display: grid; gap: 8px; max-width: 720px; margin-top: 6px; }
+.im-scroll { overflow: auto; max-height: 56vh; padding-right: 4px; display: grid; gap: 8px; align-content: start; }
+.im-scroll h3 { font-size: 13px; margin-top: 6px; }
+.im-list { border: 1px solid var(--line); border-radius: var(--radius); }
+.im-row { display: grid; grid-template-columns: auto minmax(150px, 1fr) minmax(170px, 210px); align-items: center; gap: 10px; padding: 6px 12px; border-bottom: 1px solid var(--line); }
+.im-row:last-child { border-bottom: 0; }
+.im-row input[type="checkbox"] { accent-color: var(--rust); }
+.im-row .field-inline input { width: 100%; min-width: 0; font: 12.5px ui-monospace, "Cascadia Mono", Consolas, monospace; }
+.im-row .field-inline { display: flex; align-items: center; }
+.im-meta { font-size: 12px; color: var(--muted); }
+.im-meta b { font-weight: 600; color: inherit; }
+.im-note { color: #a23b1c; }
+.im-server { border: 1px solid var(--line); border-radius: var(--radius); margin-bottom: 8px; }
+.im-server-head { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 8px 12px; border-bottom: 1px solid var(--line); background: var(--panel); }
+.im-server-head .grow { flex: 1; }
+.im-server-head input[type="password"] { width: 160px; }
+.im-dbs { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 2px 14px; padding: 8px 12px; max-height: 230px; overflow: auto; }
+.im-db { display: flex; align-items: center; gap: 6px; font-size: 13px; cursor: pointer; min-width: 0; }
+.im-db input { accent-color: var(--rust); }
+.im-db .im-dbname { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.im-db .num { margin-left: auto; color: var(--muted); font-size: 12px; white-space: nowrap; }
+.im-db .im-used { color: var(--rust); font-size: 11.5px; white-space: nowrap; }
+.im-warn { color: #a23b1c; }
+.im-report { margin: 0; max-height: 60vh; overflow: auto; padding: 12px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel); font: 12.5px/1.55 ui-monospace, "Cascadia Mono", Consolas, monospace; white-space: pre-wrap; }
+#im-folder { display: flex; gap: 8px; margin-top: 0; }
+.import-dialog form[method="dialog"] { margin-top: 0; }
+.im-head { justify-content: space-between; align-items: center; }
+
+/* ---------- LR Tools ---------- */
+.tools { display: grid; grid-template-columns: 210px minmax(0, 1fr); gap: 20px; align-items: start; }
+@media (max-width: 640px) { .tools { grid-template-columns: 1fr; } }
+.tool-nav { display: grid; gap: 2px; position: sticky; top: 0; }
+.tool-nav button {
+  display: flex; align-items: center; gap: 8px; width: 100%; padding: 8px 10px;
+  border: 1px solid transparent; border-radius: var(--radius); background: none;
+  color: var(--muted); text-align: left; cursor: pointer;
+}
+.tool-nav button:hover { background: var(--plate); color: var(--text); }
+.tool-nav button[aria-current] { background: var(--plate); border-color: var(--line); color: var(--text); font-weight: 600; box-shadow: inset 3px 0 0 var(--lamp); }
+.tool-pane { min-width: 0; display: grid; gap: 8px; align-content: start; }
+.tool-pane > .section-head { margin-bottom: 2px; }
+.tool-pane .lead { margin-bottom: 4px; }
+.tool-points { list-style: disc; padding-left: 20px; color: var(--muted); display: grid; gap: 4px; max-width: 62ch; margin-bottom: 6px; }
+.ssl-table td { vertical-align: middle; }
+.ssl-table td:last-child { text-align: right; }
+.tool-pane .table-wrap { margin-top: 6px; }
+
+/* ---------- What's new ---------- */
+.notes-dialog { width: min(640px, 92vw); }
+.notes-list { max-height: 60vh; overflow: auto; margin: 14px 0 4px; padding-right: 4px; }
+.notes-list h3 { font-size: 13px; margin: 12px 0 6px; }
+.notes-list ul { display: grid; gap: 10px; }
+.notes-list li { display: grid; gap: 2px; padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--plate); }
+.notes-list li span { color: var(--muted); line-height: 1.5; }
