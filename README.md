@@ -69,6 +69,25 @@ powershell -ExecutionPolicy Bypass -File scripts\build-release.ps1   # installer
 
 Put the service versions used during development under `runtime\bin` (not tracked by git).
 
+## Code signing policy
+
+Free code signing provided by [SignPath.io](https://about.signpath.io), certificate by [SignPath Foundation](https://signpath.org).
+
+Releases are built from this repository by [GitHub Actions](.github/workflows/release.yml); only those builds are signed.
+
+- Committers and reviewers: [Ali Çömez](https://github.com/slaweally) ([members of Megabre](https://github.com/orgs/Megabre/people))
+- Approvers: [Ali Çömez](https://github.com/slaweally)
+
+## Privacy
+
+Locarust collects no personal data and sends nothing about you or your projects anywhere. It connects to the internet only for these:
+
+- **GitHub** (github.com, api.github.com, raw.githubusercontent.com): to check for a new Locarust version, and to download the component catalog, the app catalog and translations.
+- **Official download sites** of the components and apps you choose to install (for example nginx.org, windows.php.net, dev.mysql.com, wordpress.org), and Composer's package servers when you create a framework project.
+- **Your own servers**, only when you publish a project over FTP, FTPS or SFTP.
+
+These requests carry no identifier beyond what any web request does (your IP address and a User-Agent). Settings, passwords and logs stay on your computer; server passwords are encrypted for your Windows user.
+
 ## Sponsor
 
 Locarust is sponsored by [Megabre](https://www.megabre.com).

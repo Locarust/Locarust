@@ -43,6 +43,12 @@ Paket **nginx**, **PHP** ve **MySQL 8.4** ile gelir. Apache, diğer PHP sürüml
 
 Çeviriler [`lang/`](lang) klasöründe, her dil için bir JSON dosyası. `en.json`'u kopyalayın, değerleri çevirin ve pull request gönderin. Eksik kalan cümleler İngilizce görünür; yarım çeviri de kabul. Ayrıntılar: [lang/README.md](lang/README.md).
 
+## Kod imzalama ve gizlilik
+
+Ücretsiz kod imzası [SignPath.io](https://about.signpath.io) tarafından, sertifika [SignPath Foundation](https://signpath.org) tarafından sağlanır. Sürümler bu depodan GitHub Actions ile derlenir; yalnızca bu derlemeler imzalanır. Ayrıntılar ve gizlilik politikası: [README (İngilizce)](README.md#code-signing-policy).
+
+Locarust hiçbir kişisel veri toplamaz. İnternete yalnızca güncelleme ve katalog denetimi (GitHub), kurmayı seçtiğiniz bileşenlerin resmî indirme siteleri ve FTP/SFTP ile yayınladığınız kendi sunucularınız için bağlanır.
+
 ## Sponsor
 
 Locarust, [Megabre](https://www.megabre.com) sponsorluğunda geliştirilmektedir.
