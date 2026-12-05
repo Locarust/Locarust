@@ -21,7 +21,8 @@ New-Item -ItemType Directory -Force $stage | Out-Null
 Copy-Item target\release\locarust.exe $stage
 
 # Service versions; development and debug files stay out of the package.
-$skip = @('*.lib', '*.pdb', '*-debug.dll', '*.ilk', '*.exp')
+# ionCube and Xdebug are downloaded (and verified) when switched on, never shipped.
+$skip = @('*.lib', '*.pdb', '*-debug.dll', '*.ilk', '*.exp', 'ioncube_loader_*.dll', 'php_xdebug.dll')
 # Only the core components ship; everything else is downloaded from the Components tab.
 foreach ($service in Get-ChildItem runtime\bin -Directory | Where-Object { $_.Name -in @('nginx', 'php', 'mysql') }) {
     foreach ($ver in Get-ChildItem $service.FullName -Directory) {
