@@ -4,6 +4,7 @@
 /dist
 /gen
 
-# Landing page: kept locally until the website is up (images stay: the wiki uses site/img)
-/site/*.html
-/site/*.css
+# Article drafts for other sites; the landing page itself (index.html, tr.html, style.css) is published to GitHub Pages
+/site/locarust-*.html
+/site/*.md
+/site/.rune
