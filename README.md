@@ -39,6 +39,7 @@ The installer ships **nginx**, **PHP** and **MySQL 8.4**. Everything else (Apach
 - **Safe hosts editing:** a backup first, then only Locarust's own tagged lines are added or removed, with a single admin prompt.
 - **Your settings survive:** nginx, Apache, php.ini and my.ini are regenerated on every start. Your own settings live in `etc\*\custom.*` files that Locarust never touches.
 - **Automatic updates:** when a new version is published on GitHub, the app offers it; one click downloads it, verifies its SHA-256 digest and installs it.
+- **Dark theme:** Settings → Appearance: same as Windows, light or dark.
 - **Languages:** English and Turkish built in. New languages come straight from the [`lang`](lang) folder on GitHub, no new release needed.
 
 ## Translations
