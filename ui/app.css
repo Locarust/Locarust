@@ -307,6 +307,11 @@ select option { background: var(--input); }
 .p-name, .p-url { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .p-url { display: block; font-size: 12px; color: var(--muted); }
 .p-url[data-missing="true"] { color: var(--amber); }
+.p-share { display: flex; align-items: center; gap: 4px; margin-top: 2px; font-size: 12px; color: var(--accent-ink); min-width: 0; }
+.p-share > .icon { flex: none; width: 13px; height: 13px; }
+.p-share .link-btn { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 0; border: 0; background: none; color: inherit; font: inherit; cursor: pointer; text-decoration: underline; text-underline-offset: 2px; }
+.p-share .icon-btn { width: 22px; height: 22px; }
+.p-share .btn-small { padding: 1px 8px; font-size: 12px; }
 .stack-tag {
   display: inline-block;
   padding: 1px 7px;

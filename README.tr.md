@@ -31,6 +31,7 @@ Paket **nginx**, **PHP** ve **MySQL 8.4** ile gelir. Apache, diğer PHP sürüml
 - **Yedekleme:** proje dosyaları **ve** veritabanı tek zip'te; ayrıca tüm veritabanlarının tam yedeği. Geri yükleme var olan hiçbir proje veya veritabanının üzerine yazmaz.
 - **SQL içe aktarma:** projenin veritabanı satırı .sql, .sql.gz ya da .zip dışa aktarımını (phpMyAdmin, cPanel) alır ve içe aktarır; önce mevcut veritabanını yedekler.
 - **Git deposundan yeni proje:** depo adresini yapıştırın; Git for Windows ile klonlanır, Composer paketleri kurulur ve Laravel `.env` dosyası anahtarını, veritabanını ve migration'larını alır.
+- **İnternette paylaşım:** dünya düğmesi projeye Cloudflare hızlı tüneliyle (hesap gerekmez) geçici bir `https://….trycloudflare.com` adresi verir; müşteriye göstermek ya da telefonda denemek için. Durdurduğunuzda ya da servisler kapandığında kapanır.
 - **Çökmeye dayanıklı:**
   - Çöken servis otomatik yeniden başlatılır.
   - MySQL hiçbir zaman öldürülerek kapatılmaz (tablo bozulmasının bir numaralı nedeni).

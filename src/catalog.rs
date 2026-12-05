@@ -23,8 +23,10 @@ pub fn load(home: &Path) -> Value {
     let Some(mut cached) = fs::read_to_string(home.join("etc/catalog.json")).ok().and_then(|s| serde_json::from_str::<Value>(&s).ok()).filter(valid) else {
         return embedded;
     };
-    if cached["xdebug"].is_null() {
-        cached["xdebug"] = embedded["xdebug"].clone();
+    for key in ["xdebug", "cloudflared"] {
+        if cached[key].is_null() {
+            cached[key] = embedded[key].clone();
+        }
     }
     if let Some(list) = cached["components"].as_array_mut() {
         for c in embedded["components"].as_array().into_iter().flatten() {
