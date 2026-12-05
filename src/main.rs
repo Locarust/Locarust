@@ -1226,8 +1226,10 @@ fn php_extensions(state: tauri::State<'_, AppState>) -> Value {
     let s = state.lock().settings.clone();
     let dir = state.home.join("bin/php").join(&s.php);
     let ioncube = json!({ "name": "ioncube", "label": "ionCube Loader", "on": s.php_ext.get("ioncube") == Some(&true) });
-    std::iter::once(ioncube)
-        .chain(core::php_extensions(&dir, &s).into_iter().map(|(name, on)| json!({ "name": name, "on": on })))
+    let xdebug = json!({ "name": "xdebug", "label": "Xdebug", "on": s.php_ext.get("xdebug") == Some(&true) });
+    [ioncube, xdebug]
+        .into_iter()
+        .chain(core::php_extensions(&dir, &s).into_iter().filter(|(name, _)| name != "xdebug").map(|(name, on)| json!({ "name": name, "on": on })))
         .collect()
 }
 
@@ -1246,11 +1248,15 @@ async fn set_php_extension(app: AppHandle, name: String, on: bool) -> Res<String
         inner.settings = s;
         inner.stack.is_some()
     };
-    // ionCube is not shipped with PHP: fetch the loader for every installed version first.
+    // ionCube and Xdebug are not shipped with PHP: fetch them for every installed version first.
     let mut missing = Vec::new();
-    if name == "ioncube" && on {
-        missing = blocking(&app, |state| {
-            Ok(versions(&state.home, "php").into_iter().filter_map(|v| services::ensure_ioncube(&state.home, &v).err()).collect::<Vec<_>>())
+    if (name == "ioncube" || name == "xdebug") && on {
+        let xdebug = name == "xdebug";
+        missing = blocking(&app, move |state| {
+            Ok(versions(&state.home, "php")
+                .into_iter()
+                .filter_map(|v| if xdebug { services::ensure_xdebug(&state.home, &v) } else { services::ensure_ioncube(&state.home, &v) }.err())
+                .collect::<Vec<_>>())
         })
         .await?;
     }

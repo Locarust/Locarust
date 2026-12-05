@@ -88,5 +88,22 @@
         { "version": "6.3.1", "folder": "adminer-6.3.1", "default": true, "url": "https://github.com/vrana/adminer/releases/download/v6.3.1/adminer-6.3.1.php", "sha256": "a9aed04e4e68c4e46283804a69ee70cad4fbf23203b46470b760868b2fd9bd76" }
       ]
     }
-  ]
+  ],
+  "xdebug": {
+    "version": "3.5.3",
+    "files": {
+      "8.0-nts": ["php_xdebug-3.5.3-8.0-nts-vs16-x86_64.dll", "a3ffd4d5b1f9ca0766b1f3ed321246808a51ce4ba49dc32ae195bfafc4d4d9a2"],
+      "8.0-ts": ["php_xdebug-3.5.3-8.0-ts-vs16-x86_64.dll", "48398f54d7bf311728eafeb9999a5a55be5b5feb83b9af8f3115fef4b71dd2f7"],
+      "8.1-nts": ["php_xdebug-3.5.3-8.1-nts-vs16-x86_64.dll", "15bb3abcd0755af8378550793bcf7603636add31dc4a04d24bfd2a1f764399b4"],
+      "8.1-ts": ["php_xdebug-3.5.3-8.1-ts-vs16-x86_64.dll", "8a90f1fd3e199a07e3039fc857330ca098a71bf9622e88a878efaa1b1b6fe358"],
+      "8.2-nts": ["php_xdebug-3.5.3-8.2-nts-vs16-x86_64.dll", "b449eda7eeefc80c651fac334582c5f0877cd72cfe55fc1c5f0f98bf6a4edb94"],
+      "8.2-ts": ["php_xdebug-3.5.3-8.2-ts-vs16-x86_64.dll", "56a62ebd342a143ced245f30de375f5b907ba50efaacf42801a5dd280006e127"],
+      "8.3-nts": ["php_xdebug-3.5.3-8.3-nts-vs16-x86_64.dll", "4c80487592484c36d21a7006a53738dfc07884fc6867720ddc5c11559371cdce"],
+      "8.3-ts": ["php_xdebug-3.5.3-8.3-ts-vs16-x86_64.dll", "c178f05068a6f0cef4a37eaca6003a56120004bf4ac20db6ff20f6f1ce0b439e"],
+      "8.4-nts": ["php_xdebug-3.5.3-8.4-nts-vs17-x86_64.dll", "a94d4fcfe4086a300b2decaf7c04e59f4981aa5e56992d48b55c5e49dfd9b9ee"],
+      "8.4-ts": ["php_xdebug-3.5.3-8.4-ts-vs17-x86_64.dll", "b9c79caec87f2b289df4b7bfa64b64f01c97956c9ac7ddb936302b79aec65cda"],
+      "8.5-nts": ["php_xdebug-3.5.3-8.5-nts-vs17-x86_64.dll", "0a0d52bf276dad7e5f90ac30a5110b3119d291b20c118be0cb7f5752064f1811"],
+      "8.5-ts": ["php_xdebug-3.5.3-8.5-ts-vs17-x86_64.dll", "c75623ba050ddef734ba28a957e92df9ce5b8dfdb1a0569e5071bd6b68a12292"]
+    }
+  }
 }

@@ -1144,7 +1144,8 @@ async function refreshComponents() {
   if (php) {
     const list = await invoke("php_extensions");
     php.insertAdjacentHTML("beforeend", `<div class="ext-title">${esc(t("Extensions (every PHP version; the services restart on change)"))}</div>
-      <div class="ext-grid">${list.map((x) => `<label class="check"><input type="checkbox" data-ext="${esc(x.name)}"${x.on ? " checked" : ""}> ${esc(x.label || x.name)}</label>`).join("")}</div>`);
+      <div class="ext-grid">${list.map((x) => `<label class="check"><input type="checkbox" data-ext="${esc(x.name)}"${x.on ? " checked" : ""}> ${esc(x.label || x.name)}</label>`).join("")}</div>
+      <p class="hint">${esc(t("Xdebug: debugging on port 9003, started by the XDEBUG_TRIGGER cookie (Xdebug browser extension). Other modes go in custom.ini."))}</p>`);
   }
 }
 

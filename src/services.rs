@@ -360,6 +360,24 @@ pub fn ioncube_dll(php_folder: &str) -> String {
     format!("ioncube_loader_win_{}.{}.dll", key.first().unwrap_or(&0), key.get(1).unwrap_or(&0))
 }
 
+/// Puts Xdebug for this PHP version into its ext folder as php_xdebug.dll: the build for its
+/// major.minor and NTS/TS, from xdebug.org, verified with the SHA-256 in the catalog.
+pub fn ensure_xdebug(home: &Path, php_folder: &str) -> Result<(), String> {
+    let ext = home.join("bin/php").join(php_folder).join("ext");
+    if ext.join("php_xdebug.dll").is_file() {
+        return Ok(());
+    }
+    let key = version_key(php_folder);
+    let build = format!("{}.{}-{}", key.first().unwrap_or(&0), key.get(1).unwrap_or(&0), if php_folder.contains("-nts-") { "nts" } else { "ts" });
+    let catalog = crate::catalog::load(home);
+    let file = &catalog["xdebug"]["files"][&build];
+    let (Some(name), Some(sha)) = (file[0].as_str(), file[1].as_str()) else {
+        return Err(t!("Xdebug is not available for {folder}.", folder = php_folder));
+    };
+    let dll = crate::cache::fetch(home, &format!("https://xdebug.org/files/{name}"), name, Some(sha), "Xdebug", &|_, _| {})?;
+    fs::copy(&dll, ext.join("php_xdebug.dll")).map(|_| ()).map_err(|e| e.to_string())
+}
+
 /// Puts the ionCube Loader for this PHP version into its ext folder, taken from the official
 /// loader package (kept in the download cache). The package follows the PHP build: NTS or TS, vs16/vs17.
 pub fn ensure_ioncube(home: &Path, php_folder: &str) -> Result<(), String> {
@@ -583,5 +601,23 @@ pub fn git_bash() -> Option<PathBuf> {
     match exe.file_name().and_then(|n| n.to_str()) {
         Some("git.exe") => exe.parent()?.parent().map(|d| d.join("git-bash.exe")).filter(|p| p.is_file()),
         _ => Some(exe),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    /// Downloads the Xdebug build of a PHP 8.5 NTS and 8.3 TS folder from xdebug.org.
+    #[test]
+    #[ignore]
+    fn xdebug_downloads_for_each_build() {
+        let home = std::env::temp_dir().join(format!("locarust-xdebug-{}", std::process::id()));
+        for folder in ["php-8.5.13-nts-Win32-vs17-x64", "php-8.3.33-Win32-vs16-x64"] {
+            let ext = home.join("bin/php").join(folder).join("ext");
+            std::fs::create_dir_all(&ext).unwrap();
+            super::ensure_xdebug(&home, folder).unwrap();
+            assert!(std::fs::metadata(ext.join("php_xdebug.dll")).unwrap().len() > 100_000);
+        }
+        assert!(super::ensure_xdebug(&home, "php-7.4.33-nts-Win32-vc15-x64").is_err());
+        let _ = std::fs::remove_dir_all(&home);
     }
 }

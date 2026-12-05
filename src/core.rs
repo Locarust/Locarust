@@ -1050,6 +1050,10 @@ session.save_path = "{temp}"
         let key = if name == "opcache" || name == "xdebug" { "zend_extension" } else { "extension" };
         ini.push_str(&format!("{key}={name}\n"));
     }
+    if settings.php_ext.get("xdebug") == Some(&true) && ext.join("php_xdebug.dll").is_file() {
+        // Step debugging on request (XDEBUG_TRIGGER cookie or parameter, set by the browser extensions).
+        ini.push_str("xdebug.mode = debug\nxdebug.start_with_request = trigger\nxdebug.client_port = 9003\n");
+    }
     ini.push_str(&crate::services::php_mail_ini(settings));
     ini.push_str("\n; --- etc/php/custom.ini ---\n");
     ini.push_str(&custom);
