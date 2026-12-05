@@ -25,7 +25,7 @@ Paket **nginx**, **PHP** ve **MySQL 8.4** ile gelir. Apache, diğer PHP sürüml
 - **Hızlı uygulama:** WordPress, Laravel, Symfony, Drupal, CodeIgniter ve CakePHP. Çatının sürümünü ve PHP sürümünü siz seçersiniz; indirme ve Composer kurulumu ilerleme çubuğuyla izlenir. Veritabanı ve ayar dosyası hazırlanır.
 - **Uygulamalar:** WordPress, Joomla, MediaWiki, Drupal, CPalius, phpBB ve MyBB, Softaculous gibi tek seferde kurulur: kendi projesi, veritabanı ve yönetici hesabıyla; bilgiler kurulum sonunda gösterilir. Liste [`apps.json`](apps.json) dosyasında.
 - **Yapılandırma:** php.ini (PHP sürümü başına), MySQL, nginx ve Apache'nin temel ayarları bir formda; ayrıca serbest ek ayarlar.
-- **PHP eklentileri:** paketle gelen eklentiler açılıp kapatılır; isteğe bağlı ionCube Loader.
+- **PHP eklentileri:** paketle gelen eklentiler açılıp kapatılır; isteğe bağlı ionCube Loader ve Xdebug (9003 portunda adım adım hata ayıklama, XDEBUG_TRIGGER çereziyle başlar).
 - **İndirme deposu:** indirilen her bileşen, uygulama ve Composer paketi saklanır ve özetiyle doğrulanarak yeniden kullanılır.
 - **Proje silme:** dosyalar, veritabanı, hosts kaydı ve sertifika; her zaman önce yedek alınarak.
 - **Yedekleme:** proje dosyaları **ve** veritabanı tek zip'te; ayrıca tüm veritabanlarının tam yedeği. Geri yükleme var olan hiçbir proje veya veritabanının üzerine yazmaz.

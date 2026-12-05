@@ -53,7 +53,7 @@ Uninstalling never deletes `www`, `data`, `backups` or `etc`. Updates never touc
 | **Apps** | One-click applications (WordPress, Joomla, MediaWiki, Drupal, CPalius, phpBB, MyBB). Drupal, CPalius, phpBB and MyBB finish in their own setup wizard; their database is created for them. After installing, a dialog shows the address, administrator and database details, with **Save as .txt**. |
 | **Configuration** | Everyday settings of PHP (per version), MySQL, nginx and Apache in a form, plus free “additional directives”. Buttons to open your own `custom.*` files in Notepad. |
 | **Backups** | Back up all databases; restore any backup. |
-| **Components** | Install, select, remove versions of every service; turn optional services on and off; PHP extensions (including the optional ionCube Loader); open each component's folder. |
+| **Components** | Install, select, remove versions of every service; turn optional services on and off; PHP extensions (including the optional ionCube Loader and Xdebug); open each component's folder. |
 | **Settings** | Language, web server (nginx or Apache), ports, startup options, local HTTPS, command line (PATH), profiles, updates, download cache, folders. |
 
 The **tray icon** has a short menu: status, open the window, start/stop/restart, the list of sites and quit. Closing the window only hides it; quit from the tray.
@@ -70,7 +70,7 @@ The **tray icon** has a short menu: status, open the window, start/stop/restart,
 | Upload limit / timeouts / gzip of the web server | Configuration → Nginx or Apache | `locarust.json` → `conf.nginx`, `conf.apache` |
 | Anything not in those forms | Configuration → “Additional directives”, or your own file | `conf.<section>.extra`, or `etc\php\custom.ini`, `etc\mysql\custom.ini`, `etc\nginx\custom.conf`, `etc\apache\custom.conf` |
 | A special server block for one project | Overview → project settings → “Edit in Notepad” | `etc\sites\<project>.<web>.conf` |
-| Enable a PHP extension or ionCube | Components → PHP → Extensions | `locarust.json` → `php_ext` |
+| Enable a PHP extension, ionCube or Xdebug | Components → PHP → Extensions | `locarust.json` → `php_ext` |
 | Change a port | Settings → Ports | `locarust.json` → `port`, `db_port`… |
 | Start services with Locarust / with Windows | Settings → Startup | `autostart` / the Windows Run key |
 | Use php, composer, mysql… in any terminal | Settings → Command line | `bin\shims` on the user PATH |
@@ -143,6 +143,7 @@ All services listen on `127.0.0.1` only. If a port is taken (Laragon, XAMPP, IIS
 - [`catalog.json`](../catalog.json) lists every downloadable version with its official URL and SHA-256. “Refresh catalog” pulls the newest list (and `apps.json`) from GitHub.
 - Every download is kept in `cache\` and checked against its SHA-256 before reuse. Settings → Download cache shows the size and empties it.
 - ionCube Loader comes from ionCube's official site (they publish no checksum) and is copied into each PHP version's `ext` folder.
+- Xdebug comes from xdebug.org, the build matching each PHP version (major.minor, NTS/TS), verified with the SHA-256 listed in `catalog.json` (`xdebug`), and is copied into its `ext` folder as `php_xdebug.dll`. When on, php.ini gets `xdebug.mode = debug`, `start_with_request = trigger`, `client_port = 9003`; `custom.ini` can override them.
 
 ## Command line
 

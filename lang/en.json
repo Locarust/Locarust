@@ -539,6 +539,8 @@
   "WordPress address {old} → {new} ({count} values).": "WordPress address {old} → {new} ({count} values).",
   "Worker threads.": "Worker threads.",
   "Write every change to disk (yes) or only snapshots (no).": "Write every change to disk (yes) or only snapshots (no).",
+  "Xdebug is not available for {folder}.": "Xdebug is not available for {folder}.",
+  "Xdebug: debugging on port 9003, started by the XDEBUG_TRIGGER cookie (Xdebug browser extension). Other modes go in custom.ini.": "Xdebug: debugging on port 9003, started by the XDEBUG_TRIGGER cookie (Xdebug browser extension). Other modes go in custom.ini.",
   "You can change it later in Settings.": "You can change it later in Settings.",
   "You can define any parameter the way you would in the config file itself.": "You can define any parameter the way you would in the config file itself.",
   "You have version {current}. Locarust checks GitHub when it starts and every hour.": "You have version {current}. Locarust checks GitHub when it starts and every hour.",

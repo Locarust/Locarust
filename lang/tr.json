@@ -517,6 +517,8 @@
   "WordPress address {old} → {new} ({count} values).": "WordPress adresi {old} → {new} ({count} değer).",
   "Worker threads.": "İşçi iş parçacıkları.",
   "Write every change to disk (yes) or only snapshots (no).": "Her değişikliği diske yaz (yes) ya da yalnızca anlık görüntü al (no).",
+  "Xdebug is not available for {folder}.": "{folder} için Xdebug yok.",
+  "Xdebug: debugging on port 9003, started by the XDEBUG_TRIGGER cookie (Xdebug browser extension). Other modes go in custom.ini.": "Xdebug: hata ayıklama 9003 portunda, XDEBUG_TRIGGER çerezi ile başlar (Xdebug tarayıcı eklentisi). Diğer modlar custom.ini'ye yazılır.",
   "You can change it later in Settings.": "Daha sonra Ayarlar'dan değiştirebilirsiniz.",
   "You can define any parameter the way you would in the config file itself.": "Ayar dosyasına yazar gibi istediğiniz parametreyi ekleyebilirsiniz.",
   "You have version {current}. Locarust checks GitHub when it starts and every hour.": "Sizdeki sürüm {current}. Locarust açılışta ve saatte bir GitHub'ı denetler.",
