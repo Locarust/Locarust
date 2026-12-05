@@ -413,14 +413,19 @@ async function updateNewForm() {
   const id = $("new-template").value || "blank";
   const tpl = templates.find((x) => x.id === id);
   const blank = id === "blank";
-  $("new-db-wrap").hidden = !blank || !overview?.settings.mysql;
+  const git = id === "git";
+  $("new-db-wrap").hidden = !(blank || git) || !overview?.settings.mysql;
+  $("new-repo-wrap").hidden = !git;
+  $("new-repo").required = git;
   $("new-hint").textContent = blank
     ? t("Lowercase letters, digits and hyphens. The folder, database and hosts entry are created together.")
-    : t("Downloaded and installed with its database and config. Pick the version and the PHP version it runs on.");
+    : git
+      ? t("Cloned with Git for Windows; Composer packages are installed and a Laravel .env is prepared. Private repositories ask for your Git sign-in.")
+      : t("Downloaded and installed with its database and config. Pick the version and the PHP version it runs on.");
   const wrap = $("new-version-wrap");
   const select = $("new-version");
-  wrap.hidden = blank;
-  if (blank || select.dataset.for === id) return;
+  wrap.hidden = blank || git;
+  if (blank || git || select.dataset.for === id) return;
   select.dataset.for = id;
   select.disabled = true;
   select.innerHTML = `<option value="">${esc(t("Loading versions…"))}</option>`;
@@ -443,6 +448,13 @@ invoke("templates").then((list) => {
   $("new-template").innerHTML = list.map((x) => `<option value="${esc(x.id)}">${esc(x.name)}</option>`).join("");
 });
 $("new-template").addEventListener("change", updateNewForm);
+// The project name follows the repository name until the user types one.
+$("new-repo").addEventListener("input", () => {
+  const name = $("new-name");
+  if (name.value && name.dataset.auto !== name.value) return;
+  const last = $("new-repo").value.trim().replace(/\.git$/, "").split(/[\/:]/).pop() || "";
+  name.value = name.dataset.auto = last.toLowerCase().replace(/[^a-z0-9-]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 63);
+});
 
 $("new-project").addEventListener("click", () => {
   $("new-form").hidden = false;
@@ -473,11 +485,13 @@ $("new-form").addEventListener("submit", async (event) => {
   try {
     await run(null, "quick_app", {
       template, name,
-      version: template === "blank" ? "" : $("new-version").value,
+      version: template === "blank" || template === "git" ? "" : $("new-version").value,
+      repo: template === "git" ? $("new-repo").value.trim() : "",
       php: $("new-php").value,
       withDb: $("new-db").checked && !$("new-db-wrap").hidden,
     }, t("Installing {template}: {name}…", { template: label, name }));
     $("new-name").value = "";
+    $("new-repo").value = "";
     form.hidden = true;
     refreshOverview();
   } catch { /* message shown, the form stays open */ }

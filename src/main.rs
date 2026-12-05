@@ -1405,14 +1405,14 @@ fn set_logon(on: bool) -> Res<bool> {
 /// New project from a template (blank PHP included) on the chosen PHP version, with progress
 /// events while it downloads. Adds it to the web server and the hosts file.
 #[tauri::command]
-async fn quick_app(app: AppHandle, template: String, name: String, version: String, php: String, with_db: bool) -> Res<String> {
+async fn quick_app(app: AppHandle, template: String, name: String, version: String, php: String, with_db: bool, repo: String) -> Res<String> {
     let emitter = app.clone();
     let (msg, restart_needed) = exclusive(&app, move |state| {
         let mut settings = state.lock().settings.clone();
         if !php.is_empty() && php != settings.php {
             settings.project_php.insert(name.clone(), php.clone());
         }
-        let req = quickapp::Request { php: settings.php_for(&name).to_string(), template, name, version, with_db };
+        let req = quickapp::Request { php: settings.php_for(&name).to_string(), template, name, version, with_db, repo: repo.trim().to_string() };
         let db = state.db();
         let progress = |pct: Option<u64>, text: String| {
             let _ = emitter.emit("progress", json!({ "pct": pct, "text": text }));
@@ -1497,7 +1497,11 @@ async fn clear_cache(app: AppHandle) -> Res<String> {
 
 #[tauri::command]
 fn templates() -> Value {
-    let name = |t: &quickapp::Template| if t.id == "blank" { t!("Blank PHP") } else { t.name.to_string() };
+    let name = |t: &quickapp::Template| match t.id {
+        "blank" => t!("Blank PHP"),
+        "git" => t!("From a Git repository"),
+        _ => t.name.to_string(),
+    };
     quickapp::TEMPLATES.iter().map(|t| json!({ "id": t.id, "name": name(t), "db": t.needs_db })).collect()
 }
 

@@ -32,6 +32,7 @@ The installer ships **nginx**, **PHP** and **MySQL 8.4**. Everything else (Apach
 - **Project delete:** files, database, hosts entry and certificate, always after a backup.
 - **Backups:** project files **and** database in one zip, plus full database backups. Restoring never overwrites an existing project or database.
 - **Import SQL:** a project's database line takes a .sql, .sql.gz or .zip export (phpMyAdmin, cPanel) and imports it, after backing up what is there.
+- **New project from Git:** paste a repository address; it is cloned with Git for Windows, Composer packages are installed and a Laravel `.env` gets its key, database and migrations.
 - **Crash-proof:**
   - A crashed service restarts by itself.
   - MySQL is never killed (the number one cause of corrupted tables); it is always shut down gracefully.

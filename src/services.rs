@@ -592,6 +592,11 @@ pub fn vs_code() -> Option<PathBuf> {
     }
 }
 
+/// git.exe from Git for Windows (Program Files, per-user install or PATH).
+pub fn git() -> Option<PathBuf> {
+    find_program(&[("ProgramFiles", r"Git\cmd\git.exe"), ("LOCALAPPDATA", r"Programs\Git\cmd\git.exe")], "git.exe")
+}
+
 pub fn git_bash() -> Option<PathBuf> {
     let exe = find_program(
         &[("ProgramFiles", r"Git\git-bash.exe"), ("LOCALAPPDATA", r"Programs\Git\git-bash.exe")],
