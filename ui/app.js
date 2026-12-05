@@ -4,6 +4,20 @@ const { invoke } = window.__TAURI__.core;
 const { listen } = window.__TAURI__.event;
 const $ = (id) => document.getElementById(id);
 
+// ---------- Theme: same as Windows, light or dark; kept in this window's storage ----------
+
+const darkQuery = matchMedia("(prefers-color-scheme: dark)");
+function applyTheme() {
+  const pick = localStorage.getItem("theme") || "system";
+  document.documentElement.dataset.theme = pick === "system" ? (darkQuery.matches ? "dark" : "light") : pick;
+  for (const r of document.querySelectorAll('input[name="theme"]')) r.checked = r.value === pick;
+}
+darkQuery.addEventListener("change", applyTheme);
+document.addEventListener("change", (e) => {
+  if (e.target.name === "theme") { localStorage.setItem("theme", e.target.value); applyTheme(); }
+});
+applyTheme();
+
 // ---------- Translations ----------
 // The English text is the key; lang/<code>.json maps it. Missing entries stay English.
 

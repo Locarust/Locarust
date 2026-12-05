@@ -37,6 +37,7 @@ Paket **nginx**, **PHP** ve **MySQL 8.4** ile gelir. Apache, diğer PHP sürüml
 - **Güvenli hosts düzenleme:** önce yedek alınır, yalnızca Locarust'ın kendi etiketli satırları eklenir/silinir; tek yönetici onayıyla eşitlenir.
 - **Ayarlar asla bozulmaz:** nginx, Apache, php.ini ve my.ini her başlatmada yeniden üretilir. Kendi ayarlarınız `etc\*\custom.*` dosyalarında kalır.
 - **Otomatik güncelleme:** yeni sürüm GitHub'da yayımlanınca arayüzde bildirim çıkar; tek tıkla indirilir, SHA-256 özeti doğrulanır ve kurulur.
+- **Koyu tema:** Ayarlar → Görünüm: Windows ile aynı, açık ya da koyu.
 - **Diller:** İngilizce ve Türkçe hazır gelir. Yeni diller GitHub'daki [`lang`](lang) klasöründen, yeni sürüm beklemeden gelir.
 
 ## Çeviriler
