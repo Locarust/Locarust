@@ -262,6 +262,8 @@ pub struct Settings {
     pub project_php: BTreeMap<String, String>,
     /// Projects served over HTTPS while the global switch (`ssl`) is off.
     pub ssl_projects: BTreeSet<String>,
+    /// Projects whose address goes to a local dev server (Vite, Node...) instead of PHP: project -> port.
+    pub proxy: BTreeMap<String, u16>,
     /// The last version whose release notes were shown ("" = a version before 0.8.0).
     pub notes_seen: String,
     /// Saved version sets: profile -> (service -> version, "web" -> server).
@@ -389,6 +391,15 @@ impl Settings {
             .as_object()
             .map(|o| o.iter().filter(|(k, v)| valid_name(k) && v["ssl"].as_bool() == Some(true)).map(|(k, _)| k.clone()).collect())
             .unwrap_or_default();
+        s.proxy = json["projects"]
+            .as_object()
+            .map(|o| {
+                o.iter()
+                    .filter_map(|(k, v)| Some((k.clone(), u16::try_from(v["proxy"].as_u64()?).ok()?)))
+                    .filter(|(k, p)| valid_name(k) && *p != 0)
+                    .collect()
+            })
+            .unwrap_or_default();
         s.profiles = serde_json::from_value(json["profiles"].clone()).unwrap_or_default();
         s.conf = serde_json::from_value(json["conf"].clone()).unwrap_or_default();
         s.tld = json["tld"].as_str().filter(|t| TLDS.contains(t)).unwrap_or(TLDS[0]).to_string();
@@ -423,6 +434,9 @@ impl Settings {
         }
         for k in &self.ssl_projects {
             projects.entry(k.clone()).or_insert_with(|| serde_json::json!({}))["ssl"] = true.into();
+        }
+        for (k, port) in &self.proxy {
+            projects.entry(k.clone()).or_insert_with(|| serde_json::json!({}))["proxy"] = (*port).into();
         }
         map.insert("projects".into(), projects.into());
         map.insert("profiles".into(), serde_json::to_value(&self.profiles).unwrap_or_default());
@@ -870,6 +884,34 @@ pub fn nginx_site(home: &Path, settings: &Settings, name: &str) -> String {
     } else {
         String::new()
     };
+    if let Some(dev) = settings.proxy.get(name) {
+        // Dev servers listen on 127.0.0.1 or only on ::1 (Node's "localhost"); the second is the fallback.
+        // Host stays localhost so Vite's host check passes; WebSocket upgrades (HMR) go through.
+        return format!(
+            r#"
+    upstream lr_proxy_{name} {{
+        server 127.0.0.1:{dev};
+        server [::1]:{dev} backup;
+    }}
+    server {{
+        listen 127.0.0.1:{port};
+{ssl}        server_name {name}.{tld} *.{name}.{tld};
+        location / {{
+            proxy_pass http://lr_proxy_{name};
+            proxy_http_version 1.1;
+            proxy_set_header Upgrade $http_upgrade;
+            proxy_set_header Connection $http_connection;
+            proxy_set_header Host localhost:{dev};
+            proxy_set_header X-Forwarded-Host $host;
+            proxy_set_header X-Forwarded-Proto $scheme;
+            proxy_set_header X-Forwarded-For $remote_addr;
+            proxy_read_timeout 1h;
+            proxy_buffering off;
+        }}
+    }}
+"#
+        );
+    }
     format!(
         r#"
     server {{
@@ -1483,6 +1525,10 @@ impl Stack {
         self.settings.ssl_projects = projects.clone();
     }
 
+    pub fn set_proxy(&mut self, proxy: &BTreeMap<String, u16>) {
+        self.settings.proxy = proxy.clone();
+    }
+
     pub fn reload(&mut self) -> Result<(), String> {
         write_web_conf(&self.home, &self.settings)?;
         if self.settings.web == "apache" {
@@ -1552,6 +1598,23 @@ mod tests {
         assert!(back.url("shop").starts_with("https://") && back.url("blog").starts_with("http://"));
         assert!(nginx_site(&dir, &back, "shop").contains(" ssl;"));
         assert!(!nginx_site(&dir, &back, "blog").contains(" ssl;"));
+    }
+
+    #[test]
+    fn proxy_to_a_dev_server() {
+        let dir = std::env::temp_dir().join(format!("locarust-proxy-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let mut s = Settings::load(&dir);
+        s.proxy.insert("app".into(), 5173);
+        s.save(&dir).unwrap();
+        let back = Settings::load(&dir);
+        fs::remove_dir_all(&dir).unwrap();
+        assert_eq!(back.proxy.get("app"), Some(&5173));
+        let site = nginx_site(&dir, &back, "app");
+        assert!(site.contains("server [::1]:5173 backup;") && site.contains("proxy_pass http://lr_proxy_app;"));
+        assert!(!site.contains("fastcgi_pass"));
+        assert!(nginx_site(&dir, &back, "blog").contains("fastcgi_pass"));
+        assert!(crate::services::apache_site(&dir, &back, "app").contains("BalancerMember \"http://127.0.0.1:5173\" upgrade=websocket"));
     }
 
     #[test]

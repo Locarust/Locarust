@@ -149,7 +149,7 @@ function renderProjects(list) {
       ${p.share ? `<span class="p-share">${icon("globe")}<button class="link-btn" type="button" data-url="${esc(p.share)}" title="${esc(t("Open the shared address"))}">${esc(p.share.replace(/^https:\/\//, ""))}</button>
         <button class="icon-btn" type="button" data-copy="${esc(p.share)}" title="${esc(t("Copy"))}" aria-label="${esc(`${t("Copy")}: ${p.share}`)}">${icon("copy")}</button>
         <button class="btn btn-quiet btn-small" type="button" data-unshare="${esc(p.name)}">${esc(t("Stop sharing"))}</button></span>` : ""}</td>
-    <td><span class="stack-tag">${esc(p.stack)}</span></td>
+    <td><span class="stack-tag">${p.proxy ? esc(t("Proxy → :{port}", { port: p.proxy })) : esc(p.stack)}</span></td>
     <td class="num">${esc(p.php)}</td>
     <td class="num">${bytes(p.size)}</td>
     <td><div class="p-actions">
@@ -195,6 +195,11 @@ function toggleProjectSettings(button, name) {
         ? `<button class="btn btn-primary" type="button" data-deploy="${esc(name)}">${icon("upload")}<span>${esc(t("Changes and publish"))}</span></button><span class="hint">${esc(p.server)}</span>`
         : `<button class="btn" type="button" data-deploy="${esc(name)}">${icon("upload")}<span>${esc(t("Connect to a server (FTP / SFTP)"))}</span></button><span class="hint">${esc(t("Publish only the files you changed."))}</span>`}
     </div>
+    <form class="panel-line" data-proxy-form><span class="panel-title">${esc(t("Proxy"))}</span>
+      <input name="port" type="number" min="1" max="65535" placeholder="5173" value="${p.proxy || ""}" aria-label="${esc(t("Dev server port"))}" class="port-input">
+      <button class="btn${p.proxy ? "" : " btn-primary"}" type="submit">${esc(p.proxy ? t("Change") : t("Apply"))}</button>
+      ${p.proxy ? `<button class="btn btn-quiet" type="button" data-proxy-off="${esc(name)}">${esc(t("Back to PHP"))}</button>` : ""}
+      <span class="hint">${esc(t("Send {host} to a dev server on this port (Vite, Node, Next.js…) instead of PHP; hot reload works.", { host: `${name}.${overview.tld}` }))}</span></form>
     <div class="panel-line" data-db-line><span class="panel-title">${esc(t("Database"))}</span><span class="hint">${esc(t("Loading…"))}</span></div>
     <div class="panel-line"><span class="panel-title">${esc(t("{server} config", { server: web }))}</span>
       <button class="btn" type="button" data-site-conf="${esc(name)}">${esc(t("Edit in Notepad"))}</button>
@@ -208,6 +213,12 @@ function toggleProjectSettings(button, name) {
     </div></div></td></tr>`);
   renderProjectDb(row.nextElementSibling.querySelector("[data-db-line]"), name);
   button.setAttribute("aria-expanded", "true");
+  row.nextElementSibling.querySelector("[data-proxy-form]").addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const port = Number(event.target.elements.port.value);
+    if (!port) return;
+    try { await run(event.submitter, "set_project_proxy", { name, port }); } catch { /* message shown */ }
+  });
   row.nextElementSibling.querySelector("form").addEventListener("submit", async (event) => {
     event.preventDefault();
     try {
@@ -383,6 +394,7 @@ document.addEventListener("click", async (event) => {
       say(copied ? t("{name} is on the internet at {url} (copied). Anyone with the address can open it.", { name: d.share, url })
         : t("{name} is on the internet at {url}. Anyone with the address can open it.", { name: d.share, url }), "ok");
     }
+    else if (d.proxyOff) await run(el, "set_project_proxy", { name: d.proxyOff, port: 0 });
     else if (d.unshare) { await run(el, "unshare_project", { name: d.unshare }); say(t("Sharing stopped."), "ok"); }
     else if (d.dbImport) {
       if (await run(el, "import_sql", { name: d.dbImport })) renderProjectDb(el.closest("[data-db-line]"), d.dbImport);

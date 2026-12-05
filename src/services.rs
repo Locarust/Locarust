@@ -40,7 +40,7 @@ const APACHE_MODULES: &[&str] = &[
     "access_compat", "actions", "alias", "auth_basic", "authn_core", "authn_file", "authz_core",
     "authz_groupfile", "authz_host", "authz_user", "autoindex", "deflate", "dir", "env", "expires", "filter",
     "headers", "include", "lbmethod_byrequests", "log_config", "mime", "negotiation", "proxy",
-    "proxy_balancer", "proxy_fcgi", "rewrite", "setenvif", "slotmem_shm", "socache_shmcb", "ssl",
+    "proxy_balancer", "proxy_fcgi", "proxy_http", "rewrite", "setenvif", "slotmem_shm", "socache_shmcb", "ssl",
 ];
 
 /// A project's generated Apache virtual hosts (http, plus https when on).
@@ -48,6 +48,35 @@ pub fn apache_site(home: &Path, settings: &Settings, name: &str) -> String {
     let tld = crate::core::tld();
     let root = slash(&docroot(&home.join("www").join(name)));
     let pool = settings.pool_of(home, name);
+    if let Some(dev) = settings.proxy.get(name) {
+        // As in nginx: 127.0.0.1 first, ::1 as hot standby; mod_proxy adds X-Forwarded-Host.
+        let vhost = |port: u16, tls: String| {
+            format!(
+                r#"
+<VirtualHost 127.0.0.1:{port}>
+    ServerName {name}.{tld}
+    ServerAlias *.{name}.{tld}
+    <Proxy "balancer://lr_{name}_{port}">
+        BalancerMember "http://127.0.0.1:{dev}" upgrade=websocket
+        BalancerMember "http://[::1]:{dev}" upgrade=websocket status=+H
+    </Proxy>
+    ProxyPass "/" "balancer://lr_{name}_{port}/"
+    ProxyPassReverse "/" "balancer://lr_{name}_{port}/"
+    ProxyTimeout 3600
+{tls}</VirtualHost>
+"#
+            )
+        };
+        let mut out = vhost(settings.port, String::new());
+        if settings.https(name) {
+            let (crt, key) = crate::ssl::site_files(home, name);
+            out.push_str(&vhost(
+                settings.https_port,
+                format!("    SSLEngine on\n    SSLCertificateFile \"{}\"\n    SSLCertificateKeyFile \"{}\"\n", slash(&crt), slash(&key)),
+            ));
+        }
+        return out;
+    }
     let body = format!(
         r#"    ServerName {name}.{tld}
     ServerAlias *.{name}.{tld}

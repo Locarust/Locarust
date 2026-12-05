@@ -257,6 +257,7 @@ async fn overview(app: AppHandle) -> Res<Value> {
                     "name": name,
                     "url": s.url(name),
                     "stack": match detect_stack(&dir) { "Static" => t!("Static"), s => s.to_string() },
+                    "proxy": s.proxy.get(name),
                     "php": short_version(s.php_for(name)),
                     "phpFolder": s.php_for(name),
                     "size": dir_size(&dir),
@@ -1096,6 +1097,46 @@ fn reload_web(state: &AppState) -> Res<()> {
     }
 }
 
+/// Sends a project's address to a local dev server on `port` instead of PHP; 0 turns it off.
+#[tauri::command]
+async fn set_project_proxy(app: AppHandle, name: String, port: u16) -> Res<String> {
+    if !valid_name(&name) {
+        return Err(t!("Invalid project name."));
+    }
+    let n = name.clone();
+    let own_conf = blocking(&app, move |state| {
+        if !state.home.join("www").join(&n).is_dir() {
+            return Err(t!("Unknown project."));
+        }
+        {
+            let mut inner = state.lock();
+            let mut s = inner.settings.clone();
+            if port != 0 && (port == s.port || port == s.https_port) {
+                return Err(t!("Port {port} is the web server's own port; use the dev server's port.", port = port));
+            }
+            if port == 0 { s.proxy.remove(&n) } else { s.proxy.insert(n.clone(), port) };
+            s.save(&state.home)?;
+            if let Some(stack) = inner.stack.as_mut() {
+                stack.set_proxy(&s.proxy);
+            }
+            inner.settings = s;
+        }
+        reload_web(state)?;
+        let web = state.lock().settings.web.clone();
+        Ok(site_override(&state.home, &n, &web).is_file())
+    })
+    .await?;
+    changed(&app);
+    if own_conf && port != 0 {
+        return Ok(t!("{name} uses its own config file (etc\\sites); the proxy applies once it is back to the generated config.", name = name));
+    }
+    Ok(if port == 0 {
+        t!("{name} runs on PHP again.", name = name)
+    } else {
+        t!("{name} now goes to the dev server on port {port}.", name = name, port = port)
+    })
+}
+
 /// HTTPS for one project while the global switch is off.
 #[tauri::command]
 async fn set_project_ssl(app: AppHandle, name: String, on: bool) -> Res<String> {
@@ -1479,7 +1520,7 @@ async fn delete_project(app: AppHandle, name: String, with_db: bool) -> Res<Stri
         let _ = (std::fs::remove_file(crt), std::fs::remove_file(key));
         {
             let mut inner = state.lock();
-            if inner.settings.project_php.remove(&name).is_some() | inner.settings.ssl_projects.remove(&name) {
+            if inner.settings.project_php.remove(&name).is_some() | inner.settings.ssl_projects.remove(&name) | inner.settings.proxy.remove(&name).is_some() {
                 inner.settings.save(&state.home)?;
             }
         }
@@ -1926,7 +1967,7 @@ fn main() {
             busy: AtomicBool::new(false),
         })
         .invoke_handler(tauri::generate_handler![
-            services, service_action, start, stop, restart, overview, set_ssl, trust_ca, ssl_projects, set_project_ssl, renew_cert, project_db, create_project_db,
+            services, service_action, start, stop, restart, overview, set_ssl, trust_ca, ssl_projects, set_project_ssl, set_project_proxy, renew_cert, project_db, create_project_db,
             drop_project_db, edit_site_conf, reset_site_conf, apply_configs, edit_config, php_extensions,
             set_php_extension, components, install_component, remove_component,
             refresh_catalog, set_service, save_profile, apply_profile, delete_profile, open_tool, set_path, save_settings, set_project_php, set_logon,
