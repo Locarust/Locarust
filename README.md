@@ -31,6 +31,7 @@ The installer ships **nginx**, **PHP** and **MySQL 8.4**. Everything else (Apach
 - **Download cache:** every downloaded component, app and Composer package is kept and reused, verified against its checksum.
 - **Project delete:** files, database, hosts entry and certificate, always after a backup.
 - **Backups:** project files **and** database in one zip, plus full database backups. Restoring never overwrites an existing project or database.
+- **Import SQL:** a project's database line takes a .sql, .sql.gz or .zip export (phpMyAdmin, cPanel) and imports it, after backing up what is there.
 - **Crash-proof:**
   - A crashed service restarts by itself.
   - MySQL is never killed (the number one cause of corrupted tables); it is always shut down gracefully.

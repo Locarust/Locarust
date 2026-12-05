@@ -679,28 +679,78 @@ async fn import_sources(app: AppHandle) -> Res<Value> {
     blocking(&app, |_| Ok(json!(import::detect()))).await
 }
 
-/// Windows' own folder picker (through PowerShell, no extra dependency). None when cancelled.
+/// A Windows dialog through PowerShell (no extra dependency): `make` builds $d, whose result is
+/// `field`. The title and start folder go in as environment variables, never into the script text.
+fn windows_dialog(make: &str, field: &str, title: String, start: &str) -> Res<Option<String>> {
+    let script = format!(
+        "Add-Type -AssemblyName System.Windows.Forms; [Console]::OutputEncoding = [Text.Encoding]::UTF8; {make}; \
+         $owner = New-Object System.Windows.Forms.Form -Property @{{ TopMost = $true }}; \
+         if ($d.ShowDialog($owner) -eq 'OK') {{ [Console]::Out.Write($d.{field}) }}"
+    );
+    let out = hidden(
+        std::process::Command::new("powershell")
+            .args(["-NoProfile", "-NonInteractive", "-STA", "-Command", &script])
+            .env("LR_TITLE", title)
+            .env("LR_START", start),
+    )
+    .output()
+    .map_err(|e| format!("powershell: {e}"))?;
+    let path = String::from_utf8_lossy(&out.stdout).trim().to_string();
+    Ok((!path.is_empty()).then_some(path))
+}
+
+/// Windows' own folder picker. None when cancelled.
 #[tauri::command]
 async fn pick_folder(app: AppHandle, start: String) -> Res<Option<String>> {
     blocking(&app, move |_| {
-        // The title and start folder go in as environment variables, never into the script text.
-        let script = "Add-Type -AssemblyName System.Windows.Forms; [Console]::OutputEncoding = [Text.Encoding]::UTF8; \
-            $d = New-Object System.Windows.Forms.FolderBrowserDialog; $d.Description = $env:LR_TITLE; $d.ShowNewFolderButton = $false; \
-            if ($env:LR_START -and (Test-Path -LiteralPath $env:LR_START)) { $d.SelectedPath = $env:LR_START }; \
-            $owner = New-Object System.Windows.Forms.Form -Property @{ TopMost = $true }; \
-            if ($d.ShowDialog($owner) -eq 'OK') { [Console]::Out.Write($d.SelectedPath) }";
-        let out = hidden(
-            std::process::Command::new("powershell")
-                .args(["-NoProfile", "-NonInteractive", "-STA", "-Command", script])
-                .env("LR_TITLE", t!("Choose the folder the program is installed in"))
-                .env("LR_START", start),
+        windows_dialog(
+            "$d = New-Object System.Windows.Forms.FolderBrowserDialog; $d.Description = $env:LR_TITLE; $d.ShowNewFolderButton = $false; \
+             if ($env:LR_START -and (Test-Path -LiteralPath $env:LR_START)) { $d.SelectedPath = $env:LR_START }",
+            "SelectedPath",
+            t!("Choose the folder the program is installed in"),
+            &start,
         )
-        .output()
-        .map_err(|e| format!("powershell: {e}"))?;
-        let path = String::from_utf8_lossy(&out.stdout).trim().to_string();
-        Ok((!path.is_empty()).then_some(path))
     })
     .await
+}
+
+/// Picks an SQL dump (.sql, .sql.gz or .zip) and imports it into the project's database; an existing
+/// database is backed up first. None when the dialog is cancelled.
+#[tauri::command]
+async fn import_sql(app: AppHandle, name: String) -> Res<Option<String>> {
+    if !valid_name(&name) {
+        return Err(t!("Invalid project name."));
+    }
+    let file = blocking(&app, |_| {
+        windows_dialog(
+            "$d = New-Object System.Windows.Forms.OpenFileDialog; $d.Title = $env:LR_TITLE; $d.Filter = 'SQL (*.sql, *.sql.gz, *.zip)|*.sql;*.gz;*.zip'",
+            "FileName",
+            t!("Choose the SQL file to import"),
+            "",
+        )
+    })
+    .await?;
+    let Some(file) = file.map(PathBuf::from) else { return Ok(None) };
+    exclusive(&app, move |state| {
+        let (db, database) = project_db_of(state, &name)?;
+        let backup = if db.databases()?.contains(&database) {
+            Some(backup::backup_database(&state.home, &db, &database)?)
+        } else {
+            db.create(&database)?;
+            None
+        };
+        let sql = mysql::plain_dump(&state.home, &file)?;
+        let result = db.import_into(&database, &sql);
+        let _ = std::fs::remove_dir_all(state.home.join("temp/sql-import"));
+        result?;
+        let shown = file.file_name().unwrap_or_default().to_string_lossy().into_owned();
+        Ok(Some(match backup {
+            Some(b) => t!("{file} imported into {name} (backed up first: {backup}).", file = shown, name = database, backup = b.file_name().unwrap_or_default().to_string_lossy()),
+            None => t!("{file} imported into {name}.", file = shown, name = database),
+        }))
+    })
+    .await
+    .inspect(|_| changed(&app))
 }
 
 /// What an install holds: projects (with their PHP and database), database servers and databases.
@@ -1826,7 +1876,7 @@ fn main() {
             languages, translations, set_language, conf, set_conf, delete_project, clear_cache, apps, new_password, install_app, save_credentials,
             port_doctor, logs, log_tail, save_cron,
             deploy_info, deploy_save, deploy_forget, deploy_status, deploy_publish, deploy_download, deploy_clone, open_db,
-            set_dbadmin, set_db_password, import_sources, import_scan, import_run, pick_folder, whats_new, notes_seen
+            set_dbadmin, set_db_password, import_sources, import_scan, import_run, pick_folder, import_sql, whats_new, notes_seen
         ])
         .on_window_event(|window, event| {
             // The close button hides to the tray; quitting is in the tray menu.
