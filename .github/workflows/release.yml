@@ -1,0 +1,64 @@
+# Builds the installer from this repository: on a version tag (v1.2.3) or by hand (Actions → Release → Run workflow).
+# nginx and PHP are the catalog defaults; MySQL is pinned below. Every download is checked against its SHA-256.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Inno Setup
+        run: choco install innosetup -y --no-progress
+
+      - name: Core services (nginx, PHP, MySQL)
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $catalog = Get-Content catalog.json -Raw -Encoding UTF8 | ConvertFrom-Json
+          function Default($id) { ($catalog.components | Where-Object id -eq $id).versions | Where-Object default | Select-Object -First 1 }
+          $nginx = Default 'nginx'; $php = Default 'php'
+          $items = @(
+            @{ id = 'nginx'; folder = $nginx.folder; url = $nginx.url; sha256 = $nginx.sha256; marker = 'nginx.exe' },
+            @{ id = 'php'; folder = $php.folder; url = $php.url; sha256 = $php.sha256; marker = 'php.exe' },
+            # Oracle publishes no SHA-256; this is the archive the 0.8.0 installer shipped (mysqld.exe identical).
+            @{ id = 'mysql'; folder = 'mysql-8.4.3-winx64'; url = 'https://cdn.mysql.com/archives/mysql-8.4/mysql-8.4.3-winx64.zip'
+               sha256 = 'e401d0420486d91bd14eda7b6b449498007863ca340991e529adff4787352e7e'; marker = 'bin\mysqld.exe' }
+          )
+          foreach ($i in $items) {
+            $zip = Join-Path $env:RUNNER_TEMP "$($i.id).zip"
+            $out = Join-Path $env:RUNNER_TEMP "unpack-$($i.id)"
+            Invoke-WebRequest $i.url -OutFile $zip -UseBasicParsing
+            $hash = (Get-FileHash $zip -Algorithm SHA256).Hash
+            if ($hash -ne $i.sha256) { throw "$($i.id): SHA-256 mismatch ($hash)" }
+            New-Item -ItemType Directory -Force $out | Out-Null
+            tar.exe -x -f $zip -C $out
+            if ($LASTEXITCODE -ne 0) { throw "$($i.id): unpack failed" }
+            # The archive's root is the folder holding the marker (PHP has none, nginx and MySQL one level down).
+            $root = @($out) + @(Get-ChildItem $out -Directory | ForEach-Object FullName) | Where-Object { Test-Path (Join-Path $_ $i.marker) } | Select-Object -First 1
+            if (-not $root) { throw "$($i.id): $($i.marker) not found in the archive" }
+            $dest = "runtime\bin\$($i.id)\$($i.folder)"
+            New-Item -ItemType Directory -Force (Split-Path $dest) | Out-Null
+            Move-Item $root $dest
+            "$($i.id): $($i.folder)"
+          }
+
+      - name: Build the installer
+        shell: powershell
+        run: powershell -ExecutionPolicy Bypass -File scripts\build-release.ps1
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: installer
+          path: dist/Locarust-*-setup.exe
+          if-no-files-found: error
