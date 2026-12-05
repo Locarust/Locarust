@@ -27,6 +27,7 @@ pub const TEMPLATES: &[Template] = &[
     Template { id: "drupal", name: "Drupal", package: Some("drupal/recommended-project"), needs_db: true },
     Template { id: "codeigniter", name: "CodeIgniter", package: Some("codeigniter4/appstarter"), needs_db: true },
     Template { id: "cakephp", name: "CakePHP", package: Some("cakephp/app"), needs_db: true },
+    Template { id: "git", name: "From a Git repository", package: None, needs_db: false },
 ];
 
 pub fn template(id: &str) -> Option<&'static Template> {
@@ -41,8 +42,10 @@ pub struct Request {
     pub version: String,
     /// PHP version folder the project will run on.
     pub php: String,
-    /// Blank PHP only: create a database too.
+    /// Blank PHP and Git only: create a database too.
     pub with_db: bool,
+    /// Git only: the repository to clone.
+    pub repo: String,
 }
 
 pub use crate::cache::Progress;
@@ -228,6 +231,60 @@ fn install_composer_project(home: &Path, dir: &Path, package: &str, req: &Reques
     run(home, cmd, &format!("composer create-project {package}"), progress)
 }
 
+/// https://, ssh:// or git@host:path; nothing git could read as an option or another transport.
+fn valid_repo(url: &str) -> bool {
+    ["https://", "http://", "ssh://", "git@"].iter().any(|p| url.starts_with(p))
+        && url.len() <= 500
+        && !url.chars().any(|c| c.is_whitespace() || c.is_control() || c == '"')
+}
+
+/// Clones the repository, installs its Composer packages and prepares a Laravel .env.
+fn install_git(home: &Path, dir: &Path, req: &Request, settings: &Settings, db: Option<&Db>, progress: Progress) -> Result<(), String> {
+    let git = crate::services::git().ok_or_else(|| t!("Git for Windows is not installed (git-scm.com)."))?;
+    progress(None, t!("Cloning {repo}…", repo = req.repo));
+    let mut cmd = service(&git);
+    // A private repository asks through Git Credential Manager's window, never on a hidden console.
+    cmd.env("GIT_TERMINAL_PROMPT", "0").args(["clone", "--"]).arg(&req.repo).arg(dir);
+    run(home, cmd, "git clone", progress)?;
+    if dir.join("composer.json").is_file() {
+        let phar = composer(home, progress)?;
+        progress(None, t!("Installing Composer packages…"));
+        let mut cmd = php_cli(home, settings, &req.php)?;
+        cmd.current_dir(dir).arg(&phar).args(["install", "--no-interaction", "--prefer-dist", "--no-progress"]);
+        run(home, cmd, "composer install", progress)?;
+    }
+    let env = dir.join(".env");
+    if dir.join("artisan").is_file() && !env.exists() && dir.join(".env.example").is_file() {
+        io(fs::copy(dir.join(".env.example"), &env), &env)?;
+        if let Some(db) = db {
+            env_set(
+                &env,
+                &[
+                    ("DB_CONNECTION", "mysql".into()),
+                    ("DB_HOST", "127.0.0.1".into()),
+                    ("DB_PORT", db.port.to_string()),
+                    ("DB_DATABASE", db_name(&req.name)),
+                    ("DB_USERNAME", "root".into()),
+                    ("DB_PASSWORD", db.password.clone()),
+                ],
+            )?;
+        }
+        if dir.join("vendor").is_dir() {
+            let mut cmd = php_cli(home, settings, &req.php)?;
+            cmd.current_dir(dir).args(["artisan", "key:generate", "--force"]);
+            run(home, cmd, "php artisan key:generate", progress)?;
+            if db.is_some() {
+                // The database is new and empty; a failing migration keeps the clone (details in quickapp.log).
+                progress(None, t!("Running database migrations…"));
+                let mut cmd = php_cli(home, settings, &req.php)?;
+                cmd.current_dir(dir).args(["artisan", "migrate", "--force"]);
+                let _ = run(home, cmd, "php artisan migrate", progress);
+            }
+        }
+    }
+    Ok(())
+}
+
 /// Percent-encodes everything but letters, digits and -._~ (for a password inside a URL).
 fn url_encode(s: &str) -> String {
     s.bytes().map(|b| if b.is_ascii_alphanumeric() || b"-._~".contains(&b) { (b as char).to_string() } else { format!("%{b:02X}") }).collect()
@@ -282,8 +339,12 @@ pub fn create(home: &Path, req: &Request, settings: &Settings, db: Option<&Db>, 
         return Err(t!("{path} already exists.", path = dir.display()));
     }
     let blank = req.template == "blank";
-    let wants_db = (t.needs_db || req.template == "symfony" || (blank && req.with_db)) && !settings.mysql.is_empty();
-    if wants_db && db.is_none() && (t.needs_db || blank) {
+    let git = req.template == "git";
+    if git && !valid_repo(&req.repo) {
+        return Err(t!("Enter the repository address (https://… or git@…)."));
+    }
+    let wants_db = (t.needs_db || req.template == "symfony" || ((blank || git) && req.with_db)) && !settings.mysql.is_empty();
+    if wants_db && db.is_none() && (t.needs_db || blank || git) {
         return Err(t!("{name} needs a database; start the services first.", name = t.name));
     }
     let db = db.filter(|_| wants_db);
@@ -294,6 +355,7 @@ pub fn create(home: &Path, req: &Request, settings: &Settings, db: Option<&Db>, 
     let installed = match (req.template.as_str(), t.package) {
         ("blank", _) => create_php_project(home, &req.name, settings, db.is_some()),
         ("wordpress", _) => install_wordpress(home, &dir, req, settings, progress),
+        ("git", _) => install_git(home, &dir, req, settings, db, progress),
         (_, Some(package)) => install_composer_project(home, &dir, package, req, settings, progress),
         _ => Err(t!("Unknown template.")),
     }
@@ -319,6 +381,16 @@ mod tests {
         let text = fs::read_to_string(&f).unwrap();
         fs::remove_file(&f).unwrap();
         assert_eq!(text, "APP_NAME=x\nDB_HOST=127.0.0.1\nDB_CONNECTION=mysql\nDB_PORT=3307\n");
+    }
+
+    #[test]
+    fn repo_addresses() {
+        assert!(valid_repo("https://github.com/laravel/laravel.git"));
+        assert!(valid_repo("git@github.com:user/site.git"));
+        assert!(valid_repo("ssh://git@host:22/repo.git"));
+        for bad in ["", "-u x", "ext::sh -c x", "file:///c:/x", "https://a b", "C:\repo"] {
+            assert!(!valid_repo(bad), "{bad}");
+        }
     }
 
     /// Needs internet: Packagist and wordpress.org list versions. `cargo test quickapp -- --ignored`
@@ -348,6 +420,7 @@ mod tests {
                 version: version.into(),
                 php: s.php.clone(),
                 with_db: false,
+                repo: String::new(),
             };
             let steps = std::cell::Cell::new(0);
             let result = create(&home, &req, &s, db.as_ref(), &|_, _| steps.set(steps.get() + 1));

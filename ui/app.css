@@ -276,6 +276,7 @@ select option { background: var(--input); }
 .new-progress progress { width: 100%; height: 6px; accent-color: var(--lamp); }
 .new-progress span { color: var(--muted); font-size: 12.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-family: ui-monospace, "Cascadia Mono", Consolas, monospace; }
 .field-inline { display: inline-flex; align-items: center; }
+.new-repo input { width: 320px; font: 12.5px ui-monospace, "Cascadia Mono", Consolas, monospace; }
 .field-inline input { width: 170px; border-top-right-radius: 0; border-bottom-right-radius: 0; }
 .suffix { padding: 6px 9px; border: 1px solid var(--line-strong); border-left: 0; border-radius: 0 var(--radius) var(--radius) 0; color: var(--muted); background: var(--plate); }
 .table-wrap { border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; }

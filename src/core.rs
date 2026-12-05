@@ -673,7 +673,8 @@ pub fn write_project_info(home: &Path, name: &str, settings: &Settings, with_db:
         ),
     )?;
     // It holds database details, so keep it out of git; the project's own .gitignore is preserved.
-    let ignore = dir.join(".gitignore");
+    // In a cloned repository the local exclude file is used, so the working tree stays clean.
+    let ignore = if dir.join(".git/info").is_dir() { dir.join(".git/info/exclude") } else { dir.join(".gitignore") };
     let old = fs::read_to_string(&ignore).unwrap_or_default();
     if old.lines().any(|l| l.trim() == "/locarust.txt") {
         return Ok(());

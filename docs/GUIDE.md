@@ -49,7 +49,7 @@ Uninstalling never deletes `www`, `data`, `backups` or `etc`. Updates never touc
 
 | Tab | What you do there |
 |---|---|
-| **Overview** | Start/stop everything (top right). Each service plate shows version, port and state, with restart/stop buttons (Mailpit also opens its inbox). The projects table: open, folder, backup and the settings row (PHP version, database create/delete, per-project web server config, **delete project**). **New project** creates a blank PHP project or a Quick app. |
+| **Overview** | Start/stop everything (top right). Each service plate shows version, port and state, with restart/stop buttons (Mailpit also opens its inbox). The projects table: open, folder, backup and the settings row (PHP version, database create/delete, per-project web server config, **delete project**). **New project** creates a blank PHP project, a Quick app or a clone of a Git repository. |
 | **Apps** | One-click applications (WordPress, Joomla, MediaWiki, Drupal, CPalius, phpBB, MyBB). Drupal, CPalius, phpBB and MyBB finish in their own setup wizard; their database is created for them. After installing, a dialog shows the address, administrator and database details, with **Save as .txt**. |
 | **Configuration** | Everyday settings of PHP (per version), MySQL, nginx and Apache in a form, plus free “additional directives”. Buttons to open your own `custom.*` files in Notepad. |
 | **Backups** | Back up all databases; restore any backup. |
@@ -76,6 +76,7 @@ The **tray icon** has a short menu: status, open the window, start/stop/restart,
 | Use php, composer, mysql… in any terminal | Settings → Command line | `bin\shims` on the user PATH |
 | Fix `<project>.slw` not opening | Overview → “Sync the hosts file” | `C:\Windows\System32\drivers\etc\hosts` (lines tagged `# locarust`) |
 | Import a .sql / .sql.gz / .zip export into a project's database | Overview → project settings → Database → Import SQL… | Backup of the existing database first (backups folder) |
+| Start a project from a Git repository | Overview → New project → From a Git repository | Needs Git for Windows; `locarust.txt` goes into `.git\info\exclude`, not `.gitignore` |
 | Delete a project | Overview → project settings → Delete project | Backup first, then folder, database, hosts entry, certificate |
 
 After saving in Configuration, running services restart automatically. After editing a `custom.*` file yourself, press **Apply** (Configuration tab).
@@ -138,6 +139,7 @@ All services listen on `127.0.0.1` only. If a port is taken (Laragon, XAMPP, IIS
 
 - **Apps tab:** complete applications from [`apps.json`](../apps.json). Each gets its own project, database and administrator account; the credentials appear in a dialog (Save as .txt) and are also written to the project's `locarust.txt`. phpMyAdmin and Adminer sign in to Locarust's MySQL as root automatically. If an app needs a PHP version range (phpBB and MyBB: up to 8.4; CPalius: 8.4+), the best installed match is picked or you are told what to install.
 - **Quick app (Overview → New project):** framework skeletons through Composer (Laravel, Symfony, Drupal, CodeIgniter, CakePHP) or WordPress, with the version and PHP version you choose; output is logged to `logs\quickapp.log`.
+- **From a Git repository:** `git clone` of an https:// or git@ address (private repositories sign in through Git Credential Manager), then `composer install` when there is a `composer.json`. For Laravel, `.env.example` becomes `.env` with the project's database, `key:generate` and `migrate` (a failed migration keeps the clone).
 
 ## Components and the download cache
 
