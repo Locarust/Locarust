@@ -6,6 +6,8 @@ No license fee, no pop-up ads, no online activation: what Laragon, XAMPP and WAM
 
 [Türkçe](README.tr.md) · **[Guide: what is managed where](docs/GUIDE.md)** · [Wiki](https://github.com/Megabre/Locarust/wiki) · [For AI agents and contributors](AGENTS.md) · [Discussions](https://github.com/Megabre/Locarust/discussions)
 
+![Locarust: nginx, PHP and MySQL running, with two projects](site/img/overview.png)
+
 ## Download and install
 
 Get `Locarust-x.y.z-setup.exe` from [Releases](https://github.com/Megabre/Locarust/releases/latest) and run it. No admin rights needed; the default folder is `C:\Locarust`.
@@ -13,6 +15,10 @@ Get `Locarust-x.y.z-setup.exe` from [Releases](https://github.com/Megabre/Locaru
 The installer ships **nginx**, **PHP** and **MySQL 8.4**. Everything else (Apache, other PHP versions, MariaDB, PostgreSQL, Redis, Memcached, Mailpit, Node.js, Python, Go) is a click away in the **Components** tab, downloaded from the official source and verified with SHA-256.
 
 ## What it does
+
+| Import from Laragon, XAMPP or WampServer | One-click apps | Versions from the official sources |
+|---|---|---|
+| ![Import](site/img/import.png) | ![Apps](site/img/apps.png) | ![Components](site/img/components.png) |
 
 - **Version switching:** every folder under `bin\<service>\<version>` is a version; pick one in the Components tab and running services restart on it. The tray keeps a short menu of its own: status, start/stop and your sites.
 - **Clone from Laragon, XAMPP or WampServer:** projects and databases are copied, never moved. Each project keeps its PHP version and its database users and passwords. Every database is checked table by table and row by row, and a stopped or crashed MySQL is read from a copy of its data. Your old setup keeps working.

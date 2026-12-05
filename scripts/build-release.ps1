@@ -46,4 +46,20 @@ if ($Publish) {
     if (-not (Test-Path $notes)) { throw "Release notes missing: $notes" }
     gh release create "v$version" $setup --repo Megabre/Locarust --title "Locarust v$version" --notes-file $notes
     if ($LASTEXITCODE -ne 0) { throw 'gh release create failed' }
+
+    # winget: this version's manifests (installer\winget) as a pull request to microsoft/winget-pkgs,
+    # from the publisher's fork of it (gh repo fork microsoft/winget-pkgs --clone=false, once).
+    $id = 'Megabre.Locarust'; $branch = "$id-$version"
+    $me = gh api user --jq .login
+    $base = gh api repos/microsoft/winget-pkgs/git/ref/heads/master --jq .object.sha
+    gh api "repos/$me/winget-pkgs/git/refs" -f "ref=refs/heads/$branch" -f "sha=$base" | Out-Null
+    if ($LASTEXITCODE -ne 0) { throw 'winget: branch failed' }
+    foreach ($f in Get-ChildItem installer\winget\*.yaml) {
+        $text = [IO.File]::ReadAllText($f.FullName).Replace('{version}', $version).Replace('{sha256}', $hash.ToUpper()).Replace('{date}', (Get-Date -Format yyyy-MM-dd))
+        $content = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($text))
+        gh api -X PUT "repos/$me/winget-pkgs/contents/manifests/m/Megabre/Locarust/$version/$($f.Name)" -f "message=New version: $id version $version" -f "branch=$branch" -f "content=$content" | Out-Null
+        if ($LASTEXITCODE -ne 0) { throw "winget: upload failed: $($f.Name)" }
+    }
+    gh pr create -R microsoft/winget-pkgs --head "${me}:$branch" --base master --title "New version: $id version $version" --body "Locarust ${version}: https://github.com/Megabre/Locarust/releases/tag/v$version"
+    if ($LASTEXITCODE -ne 0) { throw 'winget: pull request failed' }
 }

@@ -4,6 +4,8 @@ PHP ile proje geliştirenler için Rust ile yazılmış, ömür boyu ücretsiz v
 
 [English](README.md) · **[Kılavuz: neyin nereden yönetildiği](docs/GUIDE.md)** (İngilizce) · **[Wiki (Türkçe)](https://github.com/Megabre/Locarust/wiki/Ana-Sayfa)** · [Türkçe tartışmalar](https://github.com/Megabre/Locarust/discussions/categories/t%C3%BCrk%C3%A7e)
 
+![Locarust: nginx, PHP ve MySQL çalışıyor, iki proje](site/img/tr/overview.png)
+
 ## İndir ve kur
 
 [Releases](https://github.com/Megabre/Locarust/releases/latest) sayfasından `Locarust-x.y.z-setup.exe` dosyasını indirip çalıştırın. Yönetici yetkisi gerekmez; varsayılan klasör `C:\Locarust`.
@@ -11,6 +13,10 @@ PHP ile proje geliştirenler için Rust ile yazılmış, ömür boyu ücretsiz v
 Paket **nginx**, **PHP** ve **MySQL 8.4** ile gelir. Apache, diğer PHP sürümleri, MariaDB, PostgreSQL, Redis, Memcached, Mailpit, Node.js, Python ve Go **Bileşenler** sekmesinden tek tıkla, resmi kaynağından indirilip SHA-256 ile doğrulanarak kurulur.
 
 ## Neler yapar
+
+| Laragon, XAMPP ya da WampServer'dan içe aktarma | Tek tıkla uygulamalar | Resmî kaynaktan sürümler |
+|---|---|---|
+| ![İçe aktar](site/img/tr/import.png) | ![Uygulamalar](site/img/tr/apps.png) | ![Bileşenler](site/img/tr/components.png) |
 
 - **Sürüm seçimi:** `bin\<servis>\<sürüm>` altındaki her klasör bir sürümdür; Bileşenler sekmesinden seçilir, servisler yeni sürümle yeniden başlar. Tepside kısa, kendine ait bir menü kalır: durum, başlat/durdur ve siteleriniz.
 - **Laragon, XAMPP ya da WampServer'dan klonlama:** projeler ve veritabanları taşınmaz, kopyalanır. Her proje PHP sürümünü, veritabanı kullanıcılarını ve parolalarını korur. Her veritabanı tablo tablo ve satır satır doğrulanır; kapalı ya da çökmüş bir MySQL, veri klasörünün kopyasından okunur. Eski kurulumunuz çalışmaya devam eder.
