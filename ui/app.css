@@ -615,3 +615,4 @@ legend { padding: 0; margin-bottom: 8px; font-size: 13px; font-weight: 650; }
 .notes-list ul { display: grid; gap: 10px; }
 .notes-list li { display: grid; gap: 2px; padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--plate); }
 .notes-list li span { color: var(--muted); line-height: 1.5; }
+.project-panel .port-input { width: 96px; }

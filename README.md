@@ -34,6 +34,7 @@ The installer ships **nginx**, **PHP** and **MySQL 8.4**. Everything else (Apach
 - **Import SQL:** a project's database line takes a .sql, .sql.gz or .zip export (phpMyAdmin, cPanel) and imports it, after backing up what is there.
 - **New project from Git:** paste a repository address; it is cloned with Git for Windows, Composer packages are installed and a Laravel `.env` gets its key, database and migrations.
 - **Share online:** the globe button gives a project a temporary `https://….trycloudflare.com` address through a Cloudflare quick tunnel (no account), for showing work to a client or testing on a phone. It closes when you stop it or the services.
+- **Proxy to a dev server:** a project's address can go to a local port instead of PHP (Vite, Node, Next.js...), with WebSocket so hot reload works; `myapp.test` instead of `localhost:5173`.
 - **Crash-proof:**
   - A crashed service restarts by itself.
   - MySQL is never killed (the number one cause of corrupted tables); it is always shut down gracefully.
