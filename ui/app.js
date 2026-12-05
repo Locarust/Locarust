@@ -227,9 +227,11 @@ async function renderProjectDb(line, name) {
       ? `${title}<span><strong>${esc(db.name)}</strong> <span class="hint">${esc(db.engine)} · ${esc(db.server)} · ${esc(t("user {user} · empty password", { user: db.user }))}</span></span>
          <button class="btn" type="button" data-dbopen="${esc(name)}">${icon("database")}<span>${esc(t("Open the database"))}</span></button>
          <button class="btn btn-quiet" type="button" data-backup="${esc(name)}">${esc(t("Back up"))}</button>
+         <button class="btn btn-quiet" type="button" data-db-import="${esc(name)}" title="${esc(t("Import a .sql, .sql.gz or .zip export (backs up first)"))}">${esc(t("Import SQL…"))}</button>
          <button class="btn btn-danger" type="button" data-db-drop="${esc(name)}">${esc(t("Delete"))}</button>`
       : `${title}<span class="hint">${esc(t("{name} does not exist.", { name: db.name }))}</span>
-         <button class="btn" type="button" data-db-create="${esc(name)}">${esc(t("Create"))}</button>`;
+         <button class="btn" type="button" data-db-create="${esc(name)}">${esc(t("Create"))}</button>
+         <button class="btn btn-quiet" type="button" data-db-import="${esc(name)}" title="${esc(t("Import a .sql, .sql.gz or .zip export (backs up first)"))}">${esc(t("Import SQL…"))}</button>`;
   } catch (e) {
     line.innerHTML = `${title}<span class="hint">${esc(String(e))}</span>`;
   }
@@ -370,6 +372,9 @@ document.addEventListener("click", async (event) => {
     else if (d.action === "apply") await run(el, "apply_configs", {}, t("Applying…"));
     else if (d.edit) await invoke("edit_config", { target: d.edit });
     else if (d.dbCreate) { await run(el, "create_project_db", { name: d.dbCreate }); renderProjectDb(el.closest("[data-db-line]"), d.dbCreate); }
+    else if (d.dbImport) {
+      if (await run(el, "import_sql", { name: d.dbImport })) renderProjectDb(el.closest("[data-db-line]"), d.dbImport);
+    }
     else if (d.dbDrop) {
       // Two-step confirmation: the first click warns, the second deletes (after a backup).
       if (el.dataset.confirm !== "1") { el.dataset.confirm = "1"; el.textContent = t("Are you sure? Delete"); return; }

@@ -29,6 +29,7 @@ Paket **nginx**, **PHP** ve **MySQL 8.4** ile gelir. Apache, diğer PHP sürüml
 - **İndirme deposu:** indirilen her bileşen, uygulama ve Composer paketi saklanır ve özetiyle doğrulanarak yeniden kullanılır.
 - **Proje silme:** dosyalar, veritabanı, hosts kaydı ve sertifika; her zaman önce yedek alınarak.
 - **Yedekleme:** proje dosyaları **ve** veritabanı tek zip'te; ayrıca tüm veritabanlarının tam yedeği. Geri yükleme var olan hiçbir proje veya veritabanının üzerine yazmaz.
+- **SQL içe aktarma:** projenin veritabanı satırı .sql, .sql.gz ya da .zip dışa aktarımını (phpMyAdmin, cPanel) alır ve içe aktarır; önce mevcut veritabanını yedekler.
 - **Çökmeye dayanıklı:**
   - Çöken servis otomatik yeniden başlatılır.
   - MySQL hiçbir zaman öldürülerek kapatılmaz (tablo bozulmasının bir numaralı nedeni).

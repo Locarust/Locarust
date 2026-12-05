@@ -75,6 +75,7 @@ The **tray icon** has a short menu: status, open the window, start/stop/restart,
 | Start services with Locarust / with Windows | Settings → Startup | `autostart` / the Windows Run key |
 | Use php, composer, mysql… in any terminal | Settings → Command line | `bin\shims` on the user PATH |
 | Fix `<project>.slw` not opening | Overview → “Sync the hosts file” | `C:\Windows\System32\drivers\etc\hosts` (lines tagged `# locarust`) |
+| Import a .sql / .sql.gz / .zip export into a project's database | Overview → project settings → Database → Import SQL… | Backup of the existing database first (backups folder) |
 | Delete a project | Overview → project settings → Delete project | Backup first, then folder, database, hosts entry, certificate |
 
 After saving in Configuration, running services restart automatically. After editing a `custom.*` file yourself, press **Apply** (Configuration tab).

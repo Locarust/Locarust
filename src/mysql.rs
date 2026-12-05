@@ -269,12 +269,63 @@ impl Db {
         Ok(String::from_utf8_lossy(&out.stderr).trim().to_string())
     }
 
+    /// Imports a dump into `name` (exports of one database name none); stops at the first error.
+    pub fn import_into(&self, name: &str, file: &Path) -> Result<(), String> {
+        let mut cmd = self.client(&["mariadb.exe", "mysql.exe"]);
+        cmd.args(["--max-allowed-packet=1073741824", &format!("--database={name}")]);
+        cmd.stdin(io(fs::File::open(file), file)?);
+        Self::run(cmd, "mysql import").map(|_| ())
+    }
+
     pub fn import(&self, file: &Path) -> Result<(), String> {
         let mut cmd = self.client(&["mariadb.exe", "mysql.exe"]);
 
         cmd.stdin(io(fs::File::open(file), file)?);
         Self::run(cmd, "mysql import").map(|_| ())
     }
+}
+
+/// A dump as a plain .sql file: .sql as it is; .zip (its first .sql) and .gz are unpacked to temp/sql-import.
+pub fn plain_dump(home: &Path, file: &Path) -> Result<PathBuf, String> {
+    let ext = file.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default();
+    if ext == "sql" {
+        return Ok(file.to_path_buf());
+    }
+    let work = home.join("temp/sql-import");
+    let _ = fs::remove_dir_all(&work);
+    io(fs::create_dir_all(&work), &work)?;
+    match ext.as_str() {
+        "zip" => {
+            let out = crate::core::hidden(Command::new(crate::update::system32("tar.exe")).arg("-x").arg("-f").arg(file).arg("-C").arg(&work))
+                .output()
+                .map_err(|e| format!("tar.exe: {e}"))?;
+            if !out.status.success() {
+                return Err(t!("Could not unpack the archive: {error}", error = String::from_utf8_lossy(&out.stderr).trim()));
+            }
+            find_sql(&work).ok_or_else(|| t!("There is no .sql file in {file}.", file = file.display()))
+        }
+        "gz" => {
+            let sql = work.join("dump.sql");
+            // The paths go in as environment variables, never into the script text.
+            let script = "$i = [IO.File]::OpenRead($env:LR_IN); $o = [IO.File]::Create($env:LR_OUT); \
+                $g = New-Object IO.Compression.GZipStream($i, [IO.Compression.CompressionMode]::Decompress); \
+                $g.CopyTo($o); $g.Close(); $o.Close()";
+            let out = crate::core::hidden(Command::new("powershell").args(["-NoProfile", "-NonInteractive", "-Command", script]).env("LR_IN", file).env("LR_OUT", &sql))
+                .output()
+                .map_err(|e| format!("powershell: {e}"))?;
+            if !out.status.success() || !sql.is_file() {
+                return Err(t!("Could not unpack the archive: {error}", error = String::from_utf8_lossy(&out.stderr).trim()));
+            }
+            Ok(sql)
+        }
+        _ => Err(t!("Choose a .sql, .sql.gz or .zip file.")),
+    }
+}
+
+fn find_sql(dir: &Path) -> Option<PathBuf> {
+    let mut entries: Vec<PathBuf> = fs::read_dir(dir).ok()?.flatten().map(|e| e.path()).collect();
+    entries.sort();
+    entries.iter().find(|p| p.is_file() && p.extension().is_some_and(|e| e.eq_ignore_ascii_case("sql"))).cloned().or_else(|| entries.iter().filter(|p| p.is_dir()).find_map(|d| find_sql(d)))
 }
 
 /// Feeds `sql` to a mysql client on stdin and returns its output.
@@ -300,6 +351,32 @@ pub(crate) fn pipe_sql(mut cmd: Command, sql: &str) -> Result<String, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// .sql as it is; a .zip with the dump in a subfolder and a .sql.gz come out as the same text.
+    #[test]
+    fn plain_dump_unpacks_zip_and_gz() {
+        let home = std::env::temp_dir().join(format!("locarust-dump-{}", std::process::id()));
+        let src = home.join("src");
+        fs::create_dir_all(src.join("inner")).unwrap();
+        let sql = src.join("inner").join("site.sql");
+        fs::write(&sql, "SELECT 1;").unwrap();
+        assert_eq!(plain_dump(&home, &sql).unwrap(), sql);
+
+        let zip = home.join("site.zip");
+        let made = Command::new(crate::update::system32("tar.exe")).arg("-a").arg("-c").arg("-f").arg(&zip).arg("-C").arg(&src).arg("inner").status().unwrap();
+        assert!(made.success());
+        assert_eq!(fs::read_to_string(plain_dump(&home, &zip).unwrap()).unwrap(), "SELECT 1;");
+
+        let gz = home.join("site.sql.gz");
+        let script = "$i = [IO.File]::OpenRead($env:LR_IN); $o = [IO.File]::Create($env:LR_OUT); \
+            $g = New-Object IO.Compression.GZipStream($o, [IO.Compression.CompressionMode]::Compress); $i.CopyTo($g); $g.Close(); $i.Close()";
+        let made = Command::new("powershell").args(["-NoProfile", "-Command", script]).env("LR_IN", &sql).env("LR_OUT", &gz).status().unwrap();
+        assert!(made.success());
+        assert_eq!(fs::read_to_string(plain_dump(&home, &gz).unwrap()).unwrap(), "SELECT 1;");
+
+        assert!(plain_dump(&home, &home.join("notes.txt")).is_err());
+        let _ = fs::remove_dir_all(&home);
+    }
 
     #[test]
     fn data_dirs() {
