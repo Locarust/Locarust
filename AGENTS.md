@@ -24,6 +24,7 @@ Put development service versions in `runtime\bin\<service>\<version>` (not in gi
 - **Long work** runs in `blocking`/`exclusive` (worker thread), never on the UI thread.
 - **Downloads** go through `cache::fetch` with a SHA-256 whenever the source publishes one (catalog.json, apps.json).
 - **Trust boundaries:** values from the UI are validated before they reach a command line, a config file or SQL (`valid_name`, `valid_conf_value`, folder checks).
+- **Pull requests:** every change goes through a branch and a pull request (squash merge); nothing is pushed to `main` directly. One topic per PR.
 - **Commits:** plain messages, no AI co-author lines.
 
 ## Adding an app
