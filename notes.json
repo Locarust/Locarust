@@ -1,4 +1,22 @@
 {
+  "0.9.0": {
+    "en": [
+      { "title": "New project from a Git repository", "text": "New project → From a Git repository: paste an https:// or git@ address. It is cloned with Git for Windows, Composer packages are installed, and a Laravel .env gets its key, database and migrations." },
+      { "title": "Share online", "text": "The globe button on a project gives it a temporary https://….trycloudflare.com address through a Cloudflare quick tunnel (no account), to show work to a client or try the site on a phone. It closes when you stop it or the services." },
+      { "title": "Proxy to a dev server", "text": "Project settings → Proxy: the project's address goes to a local port (Vite, Node, Next.js…) instead of PHP. WebSocket passes, so hot reload works." },
+      { "title": "Xdebug in one click", "text": "Components → PHP → Extensions: Xdebug, the build for each PHP version from xdebug.org, verified with SHA-256. Step debugging on port 9003, started by the XDEBUG_TRIGGER cookie." },
+      { "title": "Import SQL", "text": "Project settings → Database → Import SQL…: a .sql, .sql.gz or .zip export (phpMyAdmin, cPanel) goes into the project's database, after a backup of what is there." },
+      { "title": "Dark theme", "text": "Settings → Appearance: same as Windows, light or dark." }
+    ],
+    "tr": [
+      { "title": "Git deposundan yeni proje", "text": "Yeni proje → Git deposundan: https:// ya da git@ adresini yapıştırın. Git for Windows ile klonlanır, Composer paketleri kurulur, Laravel .env dosyası anahtarını, veritabanını ve migration'larını alır." },
+      { "title": "İnternette paylaşım", "text": "Projedeki dünya düğmesi, Cloudflare hızlı tüneliyle (hesap gerekmez) geçici bir https://….trycloudflare.com adresi verir; müşteriye göstermek ya da siteyi telefonda denemek için. Durdurduğunuzda ya da servisler kapandığında kapanır." },
+      { "title": "Geliştirme sunucusuna proxy", "text": "Proje ayarları → Proxy: projenin adresi PHP yerine yerel bir porta (Vite, Node, Next.js…) gider. WebSocket geçtiği için anlık yenileme çalışır." },
+      { "title": "Tek tıkla Xdebug", "text": "Bileşenler → PHP → Eklentiler: her PHP sürümüne uygun Xdebug, xdebug.org'dan, SHA-256 ile doğrulanarak. 9003 portunda adım adım hata ayıklama, XDEBUG_TRIGGER çereziyle başlar." },
+      { "title": "SQL içe aktarma", "text": "Proje ayarları → Veritabanı → SQL içe aktar…: .sql, .sql.gz ya da .zip dışa aktarımı (phpMyAdmin, cPanel) projenin veritabanına aktarılır; önce mevcut veritabanı yedeklenir." },
+      { "title": "Koyu tema", "text": "Ayarlar → Görünüm: Windows ile aynı, açık ya da koyu." }
+    ]
+  },
   "0.8.0": {
     "en": [
       { "title": "Import from Laragon, XAMPP or WampServer", "text": "LR Tools → Import: pick the program you are moving from. Projects and databases are copied, never moved; the other program is only read, so you can keep using it. Each project keeps its PHP version, its database users and passwords. A stopped or crashed MySQL is read from a copy of its data folder. Every database is checked table by table and row by row, WordPress addresses are updated, and a report is saved in the logs folder." },
