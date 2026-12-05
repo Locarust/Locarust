@@ -23,7 +23,7 @@ Add the port when it is not the default (`http://blog.slw:8080`). Unknown `.slw`
 
 ## The projects table
 
-![Project settings](https://raw.githubusercontent.com/Megabre/Locarust/main/site/img/project-settings.png)
+![Project settings](https://raw.githubusercontent.com/Locarust/Locarust/main/site/img/project-settings.png)
 
 | Icon | Action |
 |---|---|

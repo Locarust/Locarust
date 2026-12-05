@@ -10,7 +10,7 @@ Sağ üstteki **Başlat**'a basın. Soldaki plakalar yanar: web sunucusu, PHP, M
 
 **Genel bakış → Yeni proje.**
 
-![Yeni proje](https://raw.githubusercontent.com/Megabre/Locarust/main/site/img/tr/new-project.png)
+![Yeni proje](https://raw.githubusercontent.com/Locarust/Locarust/main/site/img/tr/new-project.png)
 
 - **Tür:** *Boş PHP* ya da bir çatı: Laravel, Symfony, Drupal, CodeIgniter, CakePHP, WordPress.
 - **Sürüm:** çatının sürüm hattı (Packagist / wordpress.org'dan canlı okunur).

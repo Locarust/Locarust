@@ -4,7 +4,7 @@
 /dist
 /gen
 
-# Article drafts for other sites; the landing page itself (index.html, tr.html, style.css) is published to GitHub Pages
+# Article drafts for other sites; the landing page itself (index.html, tr.html, style.css) is published by Locarust/locarust.github.io
 /site/locarust-*.html
 /site/*.md
 /site/.rune

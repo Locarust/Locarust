@@ -2,7 +2,7 @@
 
 Önce günlüklere bakın: **LR Tools → Günlükler** her dosyanın sonunu canlı gösterir (`C:\Locarust\logs`).
 
-![Günlükler](https://raw.githubusercontent.com/Megabre/Locarust/main/site/img/tr/logs.png)
+![Günlükler](https://raw.githubusercontent.com/Locarust/Locarust/main/site/img/tr/logs.png)
 
 | Günlük | Yazan |
 |---|---|
@@ -16,7 +16,7 @@
 
 ## "Port başka bir program tarafından kullanılıyor"
 
-![Port doktoru](https://raw.githubusercontent.com/Megabre/Locarust/main/site/img/tr/port-doctor.png)
+![Port doktoru](https://raw.githubusercontent.com/Locarust/Locarust/main/site/img/tr/port-doctor.png)
 
 O portta başka bir web sunucusu ya da veritabanı çalışıyor: Laragon, XAMPP, WAMP, IIS, Skype, başka bir Locarust. Hata mesajı programın adını ve PID'sini söyler. **LR Tools → Port doktoru → Portları denetle** her portu kimin tuttuğunu gösterir; **Önerilen portları kullan** boş portları tek tıkla kaydeder.
 
@@ -36,7 +36,7 @@ Yalnızca Apache: *"Visual C++ 2015-2026 x64 yeniden dağıtılabilir paketi eks
 
 ## MySQL açılmıyor
 
-`mysql-error.log`'un sonunu okuyun. Sık nedenler: port dolu; `etc\mysql\custom.ini` içinde hatalı satır; disk dolu. "Düzeltmek" için `data\` içindeki dosyaları asla silmeyin — önce klasörün bir kopyasını alın ve [Türkçe kategoride](https://github.com/Megabre/Locarust/discussions/categories/t%C3%BCrk%C3%A7e) sorun.
+`mysql-error.log`'un sonunu okuyun. Sık nedenler: port dolu; `etc\mysql\custom.ini` içinde hatalı satır; disk dolu. "Düzeltmek" için `data\` içindeki dosyaları asla silmeyin — önce klasörün bir kopyasını alın ve [Türkçe kategoride](https://github.com/Locarust/Locarust/discussions/categories/t%C3%BCrk%C3%A7e) sorun.
 
 ## `proje.slw` açılmıyor
 
@@ -54,4 +54,4 @@ Kurulum henüz kod imzalı değil. **Ek bilgi → Yine de çalıştır**'a tıkl
 
 ## Hâlâ çözemediniz mi?
 
-[Türkçe kategoride](https://github.com/Megabre/Locarust/discussions/categories/t%C3%BCrk%C3%A7e) sorun: Locarust sürümünüzü, ilgili servis ve sürümünü ve ilgili günlüğün son satırlarını ekleyin.
+[Türkçe kategoride](https://github.com/Locarust/Locarust/discussions/categories/t%C3%BCrk%C3%A7e) sorun: Locarust sürümünüzü, ilgili servis ve sürümünü ve ilgili günlüğün son satırlarını ekleyin.

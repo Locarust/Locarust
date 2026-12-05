@@ -1,6 +1,6 @@
 # Settings
 
-![Settings](https://raw.githubusercontent.com/Megabre/Locarust/main/site/img/settings.png)
+![Settings](https://raw.githubusercontent.com/Locarust/Locarust/main/site/img/settings.png)
 
 ## Language
 
@@ -31,13 +31,13 @@ Change a port when another program already uses it. **Save** applies and restart
 
 ## Port doctor
 
-![Port doctor](https://raw.githubusercontent.com/Megabre/Locarust/main/site/img/port-doctor.png)
+![Port doctor](https://raw.githubusercontent.com/Locarust/Locarust/main/site/img/port-doctor.png)
 
 **Check ports** lists every port Locarust needs with the program holding it (name and PID) and a free alternative. **Use the suggested ports** saves them and restarts.
 
 ## Scheduled tasks
 
-![Scheduled tasks](https://raw.githubusercontent.com/Megabre/Locarust/main/site/img/scheduled-tasks.png)
+![Scheduled tasks](https://raw.githubusercontent.com/Locarust/Locarust/main/site/img/scheduled-tasks.png)
 
 A command that runs in a project folder every N minutes (1–1440) while the services are on, with that project's PHP — e.g. `php artisan schedule:run` every minute. Output goes to `logs\cron.log`, readable in the **Logs** tab. A task still running is not started again.
 
@@ -48,7 +48,7 @@ A command that runs in a project folder every N minutes (1–1440) while the ser
 
 ## More
 
-![More settings](https://raw.githubusercontent.com/Megabre/Locarust/main/site/img/settings-more.png)
+![More settings](https://raw.githubusercontent.com/Locarust/Locarust/main/site/img/settings-more.png)
 
 | Block | What it does |
 |---|---|

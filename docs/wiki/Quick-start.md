@@ -10,7 +10,7 @@ Press **Start** (top right). The plates on the left turn on: web server, PHP, My
 
 **Overview → New project.**
 
-![New project](https://raw.githubusercontent.com/Megabre/Locarust/main/site/img/new-project.png)
+![New project](https://raw.githubusercontent.com/Locarust/Locarust/main/site/img/new-project.png)
 
 - **Type:** *Blank PHP*, or a framework: Laravel, Symfony, Drupal, CodeIgniter, CakePHP, WordPress.
 - **Version:** the framework release line (read live from Packagist / wordpress.org).

@@ -2,7 +2,7 @@
 
 The **Apps** tab installs complete web applications in one go, each in its own project with its own database and administrator account.
 
-![Apps](https://raw.githubusercontent.com/Megabre/Locarust/main/site/img/apps.png)
+![Apps](https://raw.githubusercontent.com/Locarust/Locarust/main/site/img/apps.png)
 
 | App | What it is | Admin account | Notes |
 |---|---|---|---|
@@ -22,7 +22,7 @@ Apps marked *setup wizard* are unpacked and get their database; the dialog shows
 2. **Apps → Install** on a card.
 3. Fill in the form:
 
-![Install form](https://raw.githubusercontent.com/Megabre/Locarust/main/site/img/app-install.png)
+![Install form](https://raw.githubusercontent.com/Locarust/Locarust/main/site/img/app-install.png)
 
 - **Project name** — folder and address (`name.slw`).
 - **PHP version** — *Best fit* picks an installed version the app supports. If none fits, you are told which version to install.
@@ -32,7 +32,7 @@ Apps marked *setup wizard* are unpacked and get their database; the dialog shows
 
 ## Your credentials
 
-![Credentials](https://raw.githubusercontent.com/Megabre/Locarust/main/site/img/app-credentials.png)
+![Credentials](https://raw.githubusercontent.com/Locarust/Locarust/main/site/img/app-credentials.png)
 
 When the install finishes, a dialog shows the site and admin addresses, the administrator account and the database details.
 
@@ -44,7 +44,7 @@ The same details are saved in the project's `locarust.txt`, which the web server
 
 ## Where the list comes from
 
-The app list is [`apps.json`](https://github.com/Megabre/Locarust/blob/main/apps.json) in the repository: name, version, official download URL, SHA-256 and the installer to use. **Refresh catalog** pulls the newest list from GitHub. Want another app? See [Contributing](Contributing#adding-an-app).
+The app list is [`apps.json`](https://github.com/Locarust/Locarust/blob/main/apps.json) in the repository: name, version, official download URL, SHA-256 and the installer to use. **Refresh catalog** pulls the newest list from GitHub. Want another app? See [Contributing](Contributing#adding-an-app).
 
 ## Apps vs. Quick app
 

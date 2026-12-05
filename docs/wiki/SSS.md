@@ -31,4 +31,4 @@ Bileşenler'den kurulabilir ve komut satırı kısayollarıyla terminalde kullan
 Hayır. Locarust yalnızca GitHub'a (güncellemeler, kataloglar, çeviriler) ve kurduğunuz bileşenlerin resmi indirme sitelerine bağlanır.
 
 **Hata ya da öneriyi nereye yazarım?**
-Hatalar: [Issues](https://github.com/Megabre/Locarust/issues/new). Sorular ve öneriler: [Türkçe kategori](https://github.com/Megabre/Locarust/discussions/categories/t%C3%BCrk%C3%A7e).
+Hatalar: [Issues](https://github.com/Locarust/Locarust/issues/new). Sorular ve öneriler: [Türkçe kategori](https://github.com/Locarust/Locarust/discussions/categories/t%C3%BCrk%C3%A7e).

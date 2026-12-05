@@ -2,7 +2,7 @@
 
 `proje.slw` üzerinde çalışın, hostinginize **yalnızca değiştirdiğiniz dosyaları** gönderin — Git gibi, Git olmadan.
 
-![Değişiklikler ve yayınla](https://raw.githubusercontent.com/Megabre/Locarust/main/site/img/tr/deploy.png)
+![Değişiklikler ve yayınla](https://raw.githubusercontent.com/Locarust/Locarust/main/site/img/tr/deploy.png)
 
 ## Projeyi bağlayın
 

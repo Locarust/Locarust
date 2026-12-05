@@ -1,4 +1,4 @@
-![Locarust](https://raw.githubusercontent.com/Megabre/Locarust/main/site/img/tr/overview.png)
+![Locarust](https://raw.githubusercontent.com/Locarust/Locarust/main/site/img/tr/overview.png)
 
 # Locarust wiki — Türkçe
 
@@ -23,7 +23,7 @@ Bileşenler, veritabanları, yedekler, yerel HTTPS, komut satırı ve ayarların
 
 ## Bağlantılar
 
-- ⬇️ [Son sürümü indir](https://github.com/Megabre/Locarust/releases/latest)
-- 📖 [Kılavuz: neyin nereden yönetildiği](https://github.com/Megabre/Locarust/blob/main/docs/GUIDE.md) (İngilizce)
-- 💬 [Türkçe tartışma kategorisi](https://github.com/Megabre/Locarust/discussions/categories/t%C3%BCrk%C3%A7e)
-- 🐞 [Hata bildir](https://github.com/Megabre/Locarust/issues/new)
+- ⬇️ [Son sürümü indir](https://github.com/Locarust/Locarust/releases/latest)
+- 📖 [Kılavuz: neyin nereden yönetildiği](https://github.com/Locarust/Locarust/blob/main/docs/GUIDE.md) (İngilizce)
+- 💬 [Türkçe tartışma kategorisi](https://github.com/Locarust/Locarust/discussions/categories/t%C3%BCrk%C3%A7e)
+- 🐞 [Hata bildir](https://github.com/Locarust/Locarust/issues/new)

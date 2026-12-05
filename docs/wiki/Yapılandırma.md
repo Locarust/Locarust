@@ -2,7 +2,7 @@
 
 **Yapılandırma** sekmesi PHP, MySQL/MariaDB (root parolası dahil), nginx, Apache, PostgreSQL, Redis, Memcached ve Mailpit'in günlük ayarlarını dosya açmadan düzenler.
 
-![Yapılandırma](https://raw.githubusercontent.com/Megabre/Locarust/main/site/img/tr/config-php.png)
+![Yapılandırma](https://raw.githubusercontent.com/Locarust/Locarust/main/site/img/tr/config-php.png)
 
 ## Formu kullanma
 

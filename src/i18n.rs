@@ -13,8 +13,8 @@ use std::path::Path;
 use std::sync::RwLock;
 
 const EMBEDDED: &[(&str, &str)] = &[("en", include_str!("../lang/en.json")), ("tr", include_str!("../lang/tr.json"))];
-const INDEX: &str = "https://api.github.com/repos/Megabre/Locarust/contents/lang";
-const RAW: &str = "https://raw.githubusercontent.com/Megabre/Locarust/";
+const INDEX: &str = "https://api.github.com/repos/Locarust/Locarust/contents/lang";
+const RAW: &str = "https://raw.githubusercontent.com/Locarust/Locarust/";
 
 static CURRENT: RwLock<Option<Map<String, Value>>> = RwLock::new(None);
 

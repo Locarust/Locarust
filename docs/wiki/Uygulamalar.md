@@ -2,7 +2,7 @@
 
 **Uygulamalar** sekmesi hazır web uygulamalarını tek seferde kurar; her biri kendi projesi, veritabanı ve yönetici hesabıyla.
 
-![Uygulamalar](https://raw.githubusercontent.com/Megabre/Locarust/main/site/img/tr/apps.png)
+![Uygulamalar](https://raw.githubusercontent.com/Locarust/Locarust/main/site/img/tr/apps.png)
 
 | Uygulama | Nedir | Yönetici hesabı | Not |
 |---|---|---|---|
@@ -22,7 +22,7 @@
 2. Bir kartta **Kur**'a basın.
 3. Formu doldurun:
 
-![Kurulum formu](https://raw.githubusercontent.com/Megabre/Locarust/main/site/img/tr/app-install.png)
+![Kurulum formu](https://raw.githubusercontent.com/Locarust/Locarust/main/site/img/tr/app-install.png)
 
 - **Proje adı** — klasör ve adres (`ad.slw`).
 - **PHP sürümü** — *En uygun sürüm*, uygulamanın desteklediği kurulu bir sürümü seçer. Uyan yoksa hangi sürümü kurmanız gerektiği söylenir.
@@ -32,7 +32,7 @@
 
 ## Giriş bilgileriniz
 
-![Bilgiler](https://raw.githubusercontent.com/Megabre/Locarust/main/site/img/tr/app-credentials.png)
+![Bilgiler](https://raw.githubusercontent.com/Locarust/Locarust/main/site/img/tr/app-credentials.png)
 
 Kurulum bitince bir pencere site ve yönetim adreslerini, yönetici hesabını ve veritabanı bilgilerini gösterir.
 
@@ -44,7 +44,7 @@ Aynı bilgiler projedeki `locarust.txt` dosyasına da yazılır; web sunucusu bu
 
 ## Liste nereden geliyor
 
-Uygulama listesi depodaki [`apps.json`](https://github.com/Megabre/Locarust/blob/main/apps.json) dosyasıdır: ad, sürüm, resmi indirme adresi, SHA-256 ve kurulum türü. **Kataloğu yenile** en güncel listeyi GitHub'dan alır.
+Uygulama listesi depodaki [`apps.json`](https://github.com/Locarust/Locarust/blob/main/apps.json) dosyasıdır: ad, sürüm, resmi indirme adresi, SHA-256 ve kurulum türü. **Kataloğu yenile** en güncel listeyi GitHub'dan alır.
 
 ## Uygulamalar ve Hızlı uygulama farkı
 

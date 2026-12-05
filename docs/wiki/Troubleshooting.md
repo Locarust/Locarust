@@ -2,7 +2,7 @@
 
 Start with the logs: **LR Tools → Logs** shows the end of every file live (`C:\Locarust\logs`).
 
-![Logs](https://raw.githubusercontent.com/Megabre/Locarust/main/site/img/logs.png)
+![Logs](https://raw.githubusercontent.com/Locarust/Locarust/main/site/img/logs.png)
 
 | Log | Written by |
 |---|---|
@@ -16,7 +16,7 @@ Start with the logs: **LR Tools → Logs** shows the end of every file live (`C:
 
 ## Port is used by another program
 
-![Port doctor](https://raw.githubusercontent.com/Megabre/Locarust/main/site/img/port-doctor.png)
+![Port doctor](https://raw.githubusercontent.com/Locarust/Locarust/main/site/img/port-doctor.png)
 
 *"Port 80 is used by httpd.exe (PID 5880). LR Tools → Port doctor finds free ports in one click."*
 
@@ -38,7 +38,7 @@ Check `php-error.log`. Usually an extension that does not exist for that PHP ver
 
 ## MySQL does not start
 
-Read the end of `mysql-error.log`. Common causes: the port is taken; a bad line in `etc\mysql\custom.ini`; the disk is full. Never delete files in `data\` to "fix" it — make a copy of the folder first and ask in [Discussions](https://github.com/Megabre/Locarust/discussions).
+Read the end of `mysql-error.log`. Common causes: the port is taken; a bad line in `etc\mysql\custom.ini`; the disk is full. Never delete files in `data\` to "fix" it — make a copy of the folder first and ask in [Discussions](https://github.com/Locarust/Locarust/discussions).
 
 ## `project.slw` does not open
 
@@ -56,4 +56,4 @@ The installer is not code-signed yet. Click **More info → Run anyway**.
 
 ## Still stuck?
 
-Ask in [Discussions](https://github.com/Megabre/Locarust/discussions) (Türkçe: [Türkçe kategori](https://github.com/Megabre/Locarust/discussions/categories/t%C3%BCrk%C3%A7e)) with your Locarust version, the service and version, and the last lines of the related log.
+Ask in [Discussions](https://github.com/Locarust/Locarust/discussions) (Türkçe: [Türkçe kategori](https://github.com/Locarust/Locarust/discussions/categories/t%C3%BCrk%C3%A7e)) with your Locarust version, the service and version, and the last lines of the related log.

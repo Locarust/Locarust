@@ -44,7 +44,7 @@ $hash = (Get-FileHash $setup -Algorithm SHA256).Hash.ToLower()
 if ($Publish) {
     $notes = Join-Path $dist 'notes.md'
     if (-not (Test-Path $notes)) { throw "Release notes missing: $notes" }
-    gh release create "v$version" $setup --repo Megabre/Locarust --title "Locarust v$version" --notes-file $notes
+    gh release create "v$version" $setup --repo Locarust/Locarust --title "Locarust v$version" --notes-file $notes
     if ($LASTEXITCODE -ne 0) { throw 'gh release create failed' }
 
     # winget: this version's manifests (installer\winget) as a pull request to microsoft/winget-pkgs,
@@ -60,6 +60,6 @@ if ($Publish) {
         gh api -X PUT "repos/$me/winget-pkgs/contents/manifests/m/Megabre/Locarust/$version/$($f.Name)" -f "message=New version: $id version $version" -f "branch=$branch" -f "content=$content" | Out-Null
         if ($LASTEXITCODE -ne 0) { throw "winget: upload failed: $($f.Name)" }
     }
-    gh pr create -R microsoft/winget-pkgs --head "${me}:$branch" --base master --title "New version: $id version $version" --body "Locarust ${version}: https://github.com/Megabre/Locarust/releases/tag/v$version"
+    gh pr create -R microsoft/winget-pkgs --head "${me}:$branch" --base master --title "New version: $id version $version" --body "Locarust ${version}: https://github.com/Locarust/Locarust/releases/tag/v$version"
     if ($LASTEXITCODE -ne 0) { throw 'winget: pull request failed' }
 }

@@ -4,13 +4,13 @@ Free, open-source local development environment for Windows, written in Rust. Ru
 
 No license fee, no pop-up ads, no online activation: what Laragon, XAMPP and WAMP do, without the strings. MIT licensed.
 
-**[Website](https://megabre.github.io/Locarust/)** · [Türkçe](README.tr.md) · **[Guide: what is managed where](docs/GUIDE.md)** · [Wiki](https://github.com/Megabre/Locarust/wiki) · [For AI agents and contributors](AGENTS.md) · [Discussions](https://github.com/Megabre/Locarust/discussions)
+**[Website](https://locarust.github.io/)** · [Türkçe](README.tr.md) · **[Guide: what is managed where](docs/GUIDE.md)** · [Wiki](https://github.com/Locarust/Locarust/wiki) · [For AI agents and contributors](AGENTS.md) · [Discussions](https://github.com/Locarust/Locarust/discussions)
 
 ![Locarust: nginx, PHP and MySQL running, with two projects](site/img/overview.png)
 
 ## Download and install
 
-Get `Locarust-x.y.z-setup.exe` from [Releases](https://github.com/Megabre/Locarust/releases/latest) and run it. No admin rights needed; the default folder is `C:\Locarust`.
+Get `Locarust-x.y.z-setup.exe` from [Releases](https://github.com/Locarust/Locarust/releases/latest) and run it. No admin rights needed; the default folder is `C:\Locarust`.
 
 The installer ships **nginx**, **PHP** and **MySQL 8.4**. Everything else (Apache, other PHP versions, MariaDB, PostgreSQL, Redis, Memcached, Mailpit, Node.js, Python, Go) is a click away in the **Components** tab, downloaded from the official source and verified with SHA-256.
 
@@ -75,7 +75,7 @@ Free code signing provided by [SignPath.io](https://about.signpath.io), certific
 
 Releases are built from this repository by [GitHub Actions](.github/workflows/release.yml); only those builds are signed.
 
-- Committers and reviewers: [Ali Çömez](https://github.com/slaweally) ([members of Megabre](https://github.com/orgs/Megabre/people))
+- Committers and reviewers: [Ali Çömez](https://github.com/slaweally) ([members of the Locarust organization](https://github.com/orgs/Locarust/people))
 - Approvers: [Ali Çömez](https://github.com/slaweally)
 
 ## Privacy

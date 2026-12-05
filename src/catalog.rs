@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 const EMBEDDED: &str = include_str!("../catalog.json");
-const REMOTE: &str = "https://raw.githubusercontent.com/Megabre/Locarust/main/catalog.json";
+const REMOTE: &str = "https://raw.githubusercontent.com/Locarust/Locarust/main/catalog.json";
 
 fn valid(catalog: &Value) -> bool {
     catalog["components"].as_array().is_some_and(|c| !c.is_empty())

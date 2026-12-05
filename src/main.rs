@@ -32,7 +32,7 @@ type Res<T> = Result<T, String>;
 
 const AUTHOR_URL: &str = "https://comez.dev";
 const SPONSOR_URL: &str = "https://www.megabre.com";
-const GITHUB_URL: &str = "https://github.com/Megabre/Locarust";
+const GITHUB_URL: &str = "https://github.com/Locarust/Locarust";
 
 struct Inner {
     settings: Settings,

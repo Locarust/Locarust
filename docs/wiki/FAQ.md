@@ -31,4 +31,4 @@ They can be installed from Components and are available in the terminal through 
 No. Locarust only contacts GitHub (updates, catalogs, translations) and the official download sites of the components you install.
 
 **How do I report a bug or ask for a feature?**
-Bugs: [Issues](https://github.com/Megabre/Locarust/issues/new). Questions and ideas: [Discussions](https://github.com/Megabre/Locarust/discussions).
+Bugs: [Issues](https://github.com/Locarust/Locarust/issues/new). Questions and ideas: [Discussions](https://github.com/Locarust/Locarust/discussions).

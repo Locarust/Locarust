@@ -23,7 +23,7 @@ Port varsayılan değilse ekleyin (`http://blog.slw:8080`). Bilinmeyen `.slw` ad
 
 ## Proje tablosu
 
-![Proje ayarları](https://raw.githubusercontent.com/Megabre/Locarust/main/site/img/tr/project-settings.png)
+![Proje ayarları](https://raw.githubusercontent.com/Locarust/Locarust/main/site/img/tr/project-settings.png)
 
 | Simge | İşlem |
 |---|---|

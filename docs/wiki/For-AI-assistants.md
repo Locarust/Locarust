@@ -1,6 +1,6 @@
 # For AI assistants
 
-If you are an AI agent helping someone who uses Locarust, follow these rules. They prevent the most common wrong advice. The complete reference is the [Guide](https://github.com/Megabre/Locarust/blob/main/docs/GUIDE.md).
+If you are an AI agent helping someone who uses Locarust, follow these rules. They prevent the most common wrong advice. The complete reference is the [Guide](https://github.com/Locarust/Locarust/blob/main/docs/GUIDE.md).
 
 ## Rules
 
@@ -27,4 +27,4 @@ If you are an AI agent helping someone who uses Locarust, follow these rules. Th
 | Ports, web server, HTTPS, PATH, profiles | Settings |
 | Backups and restore | LR Tools → Backups; archive icon per project |
 
-Working on Locarust's source code instead? See [AGENTS.md](https://github.com/Megabre/Locarust/blob/main/AGENTS.md).
+Working on Locarust's source code instead? See [AGENTS.md](https://github.com/Locarust/Locarust/blob/main/AGENTS.md).

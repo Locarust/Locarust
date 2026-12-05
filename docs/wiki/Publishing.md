@@ -2,7 +2,7 @@
 
 Work on `project.slw`, then send **only the files you changed** to your hosting — like Git, without Git.
 
-![Changes and publish](https://raw.githubusercontent.com/Megabre/Locarust/main/site/img/deploy.png)
+![Changes and publish](https://raw.githubusercontent.com/Locarust/Locarust/main/site/img/deploy.png)
 
 ## Connect a project
 

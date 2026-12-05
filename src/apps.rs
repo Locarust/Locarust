@@ -14,7 +14,7 @@ use std::path::Path;
 use std::process::Command;
 
 const EMBEDDED: &str = include_str!("../apps.json");
-const REMOTE: &str = "https://raw.githubusercontent.com/Megabre/Locarust/main/apps.json";
+const REMOTE: &str = "https://raw.githubusercontent.com/Locarust/Locarust/main/apps.json";
 
 /// The embedded list merged with the one downloaded by "Refresh catalog": an app missing from
 /// one side is kept, and of the same app the newer version wins. (An old downloaded copy must

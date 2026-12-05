@@ -1,4 +1,4 @@
-![Locarust](https://raw.githubusercontent.com/Megabre/Locarust/main/site/img/overview.png)
+![Locarust](https://raw.githubusercontent.com/Locarust/Locarust/main/site/img/overview.png)
 
 # Locarust wiki
 
@@ -29,7 +29,7 @@
 
 ## Links
 
-- ⬇️ [Download the latest release](https://github.com/Megabre/Locarust/releases/latest)
-- 📖 [Guide: what is managed where](https://github.com/Megabre/Locarust/blob/main/docs/GUIDE.md)
-- 💬 [Discussions](https://github.com/Megabre/Locarust/discussions) · 🇹🇷 [Türkçe kategori](https://github.com/Megabre/Locarust/discussions/categories/t%C3%BCrk%C3%A7e)
-- 🐞 [Report a bug](https://github.com/Megabre/Locarust/issues/new)
+- ⬇️ [Download the latest release](https://github.com/Locarust/Locarust/releases/latest)
+- 📖 [Guide: what is managed where](https://github.com/Locarust/Locarust/blob/main/docs/GUIDE.md)
+- 💬 [Discussions](https://github.com/Locarust/Locarust/discussions) · 🇹🇷 [Türkçe kategori](https://github.com/Locarust/Locarust/discussions/categories/t%C3%BCrk%C3%A7e)
+- 🐞 [Report a bug](https://github.com/Locarust/Locarust/issues/new)

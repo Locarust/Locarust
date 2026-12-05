@@ -13,7 +13,7 @@ Only the latest release receives security fixes. Locarust updates itself in one 
 
 **Please do not open a public issue or discussion for security problems.**
 
-Report privately through GitHub: **[Report a vulnerability](https://github.com/Megabre/Locarust/security/advisories/new)** (Security tab → *Report a vulnerability*). Only the maintainers can see it.
+Report privately through GitHub: **[Report a vulnerability](https://github.com/Locarust/Locarust/security/advisories/new)** (Security tab → *Report a vulnerability*). Only the maintainers can see it.
 
 Include, as far as you can:
 

@@ -4,7 +4,7 @@
 
 The **Components** tab lists every service with its versions. When the catalog has a newer patch release of an installed version (PHP 8.5.10 → 8.5.13), a band at the top offers it in one click; the selected version switches to it. Locarust checks every hour and tells you once.
 
-![Components](https://raw.githubusercontent.com/Megabre/Locarust/main/site/img/components.png)
+![Components](https://raw.githubusercontent.com/Locarust/Locarust/main/site/img/components.png)
 
 | Button | What it does |
 |---|---|
@@ -18,7 +18,7 @@ The **Components** tab lists every service with its versions. When the catalog h
 
 The *default* badge marks the most stable version; *selected* marks the one in use.
 
-Available: nginx, Apache, PHP 7.4–8.5, MySQL 8.4, MariaDB 10.11–11.8, PostgreSQL, Redis, Memcached, Mailpit, Node.js, Python, Go. The list lives in [`catalog.json`](https://github.com/Megabre/Locarust/blob/main/catalog.json).
+Available: nginx, Apache, PHP 7.4–8.5, MySQL 8.4, MariaDB 10.11–11.8, PostgreSQL, Redis, Memcached, Mailpit, Node.js, Python, Go. The list lives in [`catalog.json`](https://github.com/Locarust/Locarust/blob/main/catalog.json).
 
 **MySQL and MariaDB** share the *MySQL / MariaDB* slot: select either. Each major.minor line keeps its own data folder, so switching never mixes incompatible files.
 
@@ -32,7 +32,7 @@ Every archive is kept in `C:\Locarust\cache` and reused next time — reinstalli
 
 **Components → PHP → Extensions.**
 
-![Extensions](https://raw.githubusercontent.com/Megabre/Locarust/main/site/img/extensions.png)
+![Extensions](https://raw.githubusercontent.com/Locarust/Locarust/main/site/img/extensions.png)
 
 Tick an extension to enable it for every PHP version; untick to disable. The services restart. Enabled by default: curl, fileinfo, gd, intl, mbstring, exif, mysqli, openssl, pdo_mysql, pdo_pgsql, pdo_sqlite, pgsql, sodium, sqlite3, zip, opcache.
 

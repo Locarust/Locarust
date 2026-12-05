@@ -38,4 +38,4 @@
 
 ---
 
-[⬇️ Download](https://github.com/Megabre/Locarust/releases/latest) · [💬 Discussions](https://github.com/Megabre/Locarust/discussions)
+[⬇️ Download](https://github.com/Locarust/Locarust/releases/latest) · [💬 Discussions](https://github.com/Locarust/Locarust/discussions)

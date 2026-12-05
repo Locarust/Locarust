@@ -2,13 +2,13 @@
 
 PHP ile proje geliştirenler için Rust ile yazılmış, ömür boyu ücretsiz ve açık kaynak (MIT) yerel geliştirme ortamı. Laragon, XAMPP ve WAMP'ın yaptığı işi lisans ücreti, açılır reklam ve internet doğrulaması olmadan yapar.
 
-**[Web sitesi](https://megabre.github.io/Locarust/tr.html)** · [English](README.md) · **[Kılavuz: neyin nereden yönetildiği](docs/GUIDE.md)** (İngilizce) · **[Wiki (Türkçe)](https://github.com/Megabre/Locarust/wiki/Ana-Sayfa)** · [Türkçe tartışmalar](https://github.com/Megabre/Locarust/discussions/categories/t%C3%BCrk%C3%A7e)
+**[Web sitesi](https://locarust.github.io/tr.html)** · [English](README.md) · **[Kılavuz: neyin nereden yönetildiği](docs/GUIDE.md)** (İngilizce) · **[Wiki (Türkçe)](https://github.com/Locarust/Locarust/wiki/Ana-Sayfa)** · [Türkçe tartışmalar](https://github.com/Locarust/Locarust/discussions/categories/t%C3%BCrk%C3%A7e)
 
 ![Locarust: nginx, PHP ve MySQL çalışıyor, iki proje](site/img/tr/overview.png)
 
 ## İndir ve kur
 
-[Releases](https://github.com/Megabre/Locarust/releases/latest) sayfasından `Locarust-x.y.z-setup.exe` dosyasını indirip çalıştırın. Yönetici yetkisi gerekmez; varsayılan klasör `C:\Locarust`.
+[Releases](https://github.com/Locarust/Locarust/releases/latest) sayfasından `Locarust-x.y.z-setup.exe` dosyasını indirip çalıştırın. Yönetici yetkisi gerekmez; varsayılan klasör `C:\Locarust`.
 
 Paket **nginx**, **PHP** ve **MySQL 8.4** ile gelir. Apache, diğer PHP sürümleri, MariaDB, PostgreSQL, Redis, Memcached, Mailpit, Node.js, Python ve Go **Bileşenler** sekmesinden tek tıkla, resmi kaynağından indirilip SHA-256 ile doğrulanarak kurulur.
 

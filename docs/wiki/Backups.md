@@ -1,6 +1,6 @@
 # Backups
 
-![Backups](https://raw.githubusercontent.com/Megabre/Locarust/main/site/img/backups.png)
+![Backups](https://raw.githubusercontent.com/Locarust/Locarust/main/site/img/backups.png)
 
 ## Kinds of backup
 

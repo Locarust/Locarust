@@ -194,7 +194,7 @@ LR Tools → Port doctor lists every port Locarust needs, the program holding it
 
 ## Updates and languages
 
-- Locarust checks GitHub Releases of `Megabre/Locarust` at start and every hour; the band shows “Update” when a new version exists. The installer is verified against GitHub's SHA-256 digest before it runs.
+- Locarust checks GitHub Releases of `Locarust/Locarust` at start and every hour; the band shows “Update” when a new version exists. The installer is verified against GitHub's SHA-256 digest before it runs.
 - Languages are JSON files in [`lang/`](../lang); missing sentences show in English. See [lang/README.md](../lang/README.md).
 
 ## Troubleshooting

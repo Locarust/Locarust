@@ -4,18 +4,18 @@ Thank you for helping! Locarust is MIT licensed; everything happens on GitHub.
 
 ## Translations
 
-Languages are plain JSON files in [`lang/`](https://github.com/Megabre/Locarust/tree/main/lang).
+Languages are plain JSON files in [`lang/`](https://github.com/Locarust/Locarust/tree/main/lang).
 
 1. Copy `en.json` to `<code>.json` (`de.json`, `es.json`, `pt-br.json`…).
 2. Set `"_name"` to the language's own name (`"Deutsch"`).
 3. Translate the **values** only; keep the English keys and placeholders like `{name}` as they are.
 4. Open a pull request.
 
-A partial file is welcome — missing sentences show in English. After merging, Locarust downloads the language at start: no release needed. Details: [lang/README.md](https://github.com/Megabre/Locarust/blob/main/lang/README.md).
+A partial file is welcome — missing sentences show in English. After merging, Locarust downloads the language at start: no release needed. Details: [lang/README.md](https://github.com/Locarust/Locarust/blob/main/lang/README.md).
 
 ## Adding an app
 
-Apps are listed in [`apps.json`](https://github.com/Megabre/Locarust/blob/main/apps.json):
+Apps are listed in [`apps.json`](https://github.com/Locarust/Locarust/blob/main/apps.json):
 
 ```json
 {
@@ -33,7 +33,7 @@ Updating a version only needs a new `url` and `sha256`. A new kind of app needs 
 
 ## Component versions
 
-[`catalog.json`](https://github.com/Megabre/Locarust/blob/main/catalog.json) lists every downloadable service version with its official URL and SHA-256. Always take the checksum from the official source.
+[`catalog.json`](https://github.com/Locarust/Locarust/blob/main/catalog.json) lists every downloadable service version with its official URL and SHA-256. Always take the checksum from the official source.
 
 ## Building from source
 
@@ -46,9 +46,9 @@ cargo test -- --ignored --test-threads=1   # end-to-end with real nginx/PHP/MySQ
 powershell -ExecutionPolicy Bypass -File scripts\build-release.ps1   # installer
 ```
 
-Put development service versions in `runtime\bin\<service>\<version>`. Rules for code changes are in [AGENTS.md](https://github.com/Megabre/Locarust/blob/main/AGENTS.md).
+Put development service versions in `runtime\bin\<service>\<version>`. Rules for code changes are in [AGENTS.md](https://github.com/Locarust/Locarust/blob/main/AGENTS.md).
 
 ## Bugs and ideas
 
-- Bugs: [open an issue](https://github.com/Megabre/Locarust/issues/new) with steps, your version and the log lines.
-- Ideas and questions: [Discussions](https://github.com/Megabre/Locarust/discussions).
+- Bugs: [open an issue](https://github.com/Locarust/Locarust/issues/new) with steps, your version and the log lines.
+- Ideas and questions: [Discussions](https://github.com/Locarust/Locarust/discussions).

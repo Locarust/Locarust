@@ -8,7 +8,7 @@
 
 ## Install
 
-1. Download `Locarust-x.y.z-setup.exe` from the [latest release](https://github.com/Megabre/Locarust/releases/latest).
+1. Download `Locarust-x.y.z-setup.exe` from the [latest release](https://github.com/Locarust/Locarust/releases/latest).
 2. Run it. If **Windows SmartScreen** warns, click **More info → Run anyway**: the installer is not code-signed yet.
 3. Keep the default folder **`C:\Locarust`**. The path must not contain spaces or non-English characters (nginx and PostgreSQL break on them).
 4. Finish. Locarust opens and asks for your language the first time.
@@ -19,7 +19,7 @@ The installer ships **nginx, PHP and MySQL 8.4**. Apache, other PHP versions, Ma
 
 Press **Start** in the top right corner. When the band says **All services running**, open `http://localhost` in a browser: you see the list of your `www` folder.
 
-![Overview](https://raw.githubusercontent.com/Megabre/Locarust/main/site/img/overview.png)
+![Overview](https://raw.githubusercontent.com/Locarust/Locarust/main/site/img/overview.png)
 
 If Start reports that a port is in use (Laragon, XAMPP, IIS, Skype…), see [Troubleshooting](Troubleshooting#port-is-used-by-another-program).
 
