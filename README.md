@@ -4,7 +4,7 @@ Free, open-source local development environment for Windows, written in Rust. Ru
 
 No license fee, no pop-up ads, no online activation: what Laragon, XAMPP and WAMP do, without the strings. MIT licensed.
 
-[Türkçe](README.tr.md) · **[Guide: what is managed where](docs/GUIDE.md)** · [Wiki](https://github.com/Megabre/Locarust/wiki) · [For AI agents and contributors](AGENTS.md) · [Discussions](https://github.com/Megabre/Locarust/discussions)
+**[Website](https://megabre.github.io/Locarust/)** · [Türkçe](README.tr.md) · **[Guide: what is managed where](docs/GUIDE.md)** · [Wiki](https://github.com/Megabre/Locarust/wiki) · [For AI agents and contributors](AGENTS.md) · [Discussions](https://github.com/Megabre/Locarust/discussions)
 
 ![Locarust: nginx, PHP and MySQL running, with two projects](site/img/overview.png)
 
