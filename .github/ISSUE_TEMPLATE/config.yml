@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Questions and ideas
+    url: https://github.com/Megabre/Locarust/discussions
+    about: Ask how to do something, or share an idea.
+  - name: Türkçe tartışmalar
+    url: https://github.com/Megabre/Locarust/discussions/categories/t%C3%BCrk%C3%A7e
+    about: Sorularınızı Türkçe sorabilirsiniz.

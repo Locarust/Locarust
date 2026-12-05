@@ -1,0 +1,11 @@
+name: Feature request
+description: Something Locarust should do.
+labels: [enhancement]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What would you like Locarust to do?
+      description: The problem you want solved, and how you solve it today (Laragon, XAMPP, by hand…).
+    validations:
+      required: true
