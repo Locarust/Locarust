@@ -13,13 +13,14 @@ mod import;
 mod mysql;
 mod quickapp;
 mod services;
+mod share;
 mod ssl;
 mod update;
 mod win;
 
 use crate::core::*;
 use serde_json::{json, Value};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
@@ -39,6 +40,8 @@ struct Inner {
     stack: Option<Stack>,
     starting: bool,
     update: Option<update::Release>,
+    /// Projects shared through a Cloudflare tunnel; stopped with the services.
+    shares: HashMap<String, share::Share>,
 }
 
 struct AppState {
@@ -190,8 +193,10 @@ async fn start(app: AppHandle) -> Res<()> {
 /// Stops the services gracefully (MySQL can take a few seconds).
 #[tauri::command]
 async fn stop(app: AppHandle) -> Res<()> {
+    let shares = std::mem::take(&mut app.state::<AppState>().lock().shares);
     let stack = app.state::<AppState>().lock().stack.take();
     blocking(&app, move |_| {
+        drop(shares);
         drop(stack);
         Ok(())
     })
@@ -236,9 +241,11 @@ async fn service_action(app: AppHandle, name: String, action: String) -> Res<Str
 async fn overview(app: AppHandle) -> Res<Value> {
     blocking(&app, |state| {
         let home = &state.home;
-        let (s, update) = {
-            let inner = state.lock();
-            (inner.settings.clone(), inner.update.clone())
+        let (s, update, shared) = {
+            let mut inner = state.lock();
+            inner.shares.retain(|_, share| share.alive());
+            let shared: HashMap<String, String> = inner.shares.iter().map(|(k, v)| (k.clone(), v.url.clone())).collect();
+            (inner.settings.clone(), inner.update.clone(), shared)
         };
         let names = projects(home);
         let tagged = tagged_hosts();
@@ -255,6 +262,7 @@ async fn overview(app: AppHandle) -> Res<Value> {
                     "size": dir_size(&dir),
                     "hosts": host_registered(name),
                     "customConf": site_override(home, name, &s.web).is_file(),
+                    "share": shared.get(name),
                     "server": deploy::load(home, name).map(|c| format!("{}://{}{}", c.remote.protocol, c.remote.host, c.remote.path)),
                 })
             })
@@ -1512,6 +1520,48 @@ async fn template_versions(app: AppHandle, template: String) -> Res<Value> {
     Ok(list.into_iter().map(|(value, label)| json!({ "value": value, "label": label })).collect())
 }
 
+/// Opens a public https address for the project through a Cloudflare quick tunnel.
+#[tauri::command]
+async fn share_project(app: AppHandle, name: String) -> Res<String> {
+    let emitter = app.clone();
+    let url = blocking(&app, move |state| {
+        let existing = {
+            let mut inner = state.lock();
+            inner.shares.retain(|_, share| share.alive());
+            inner.shares.get(&name).map(|share| share.url.clone())
+        };
+        if let Some(url) = existing {
+            return Ok(url);
+        }
+        if state.lock().stack.is_none() {
+            return Err(t!("Start the services first."));
+        }
+        let settings = state.lock().settings.clone();
+        let progress = |pct: Option<u64>, text: String| {
+            let _ = emitter.emit("progress", json!({ "pct": pct, "text": text }));
+        };
+        let share = share::start(&state.home, &settings, &name, &progress)?;
+        let url = share.url.clone();
+        state.lock().shares.insert(name, share);
+        Ok(url)
+    })
+    .await?;
+    changed(&app);
+    Ok(url)
+}
+
+#[tauri::command]
+async fn unshare_project(app: AppHandle, name: String) -> Res<()> {
+    let share = app.state::<AppState>().lock().shares.remove(&name);
+    blocking(&app, move |_| {
+        drop(share);
+        Ok(())
+    })
+    .await?;
+    changed(&app);
+    Ok(())
+}
+
 #[tauri::command]
 async fn backup_project(app: AppHandle, name: String) -> Res<String> {
     exclusive(&app, move |state| {
@@ -1581,9 +1631,11 @@ fn open(state: tauri::State<'_, AppState>, target: String, name: Option<String>)
             let page = state.lock().update.as_ref().map(|r| r.page.clone());
             page.ok_or_else(|| t!("No update information."))?.into()
         }
-        // Only local project addresses (an installed app's admin page).
+        // Only local project addresses (an installed app's admin page) and shared tunnel addresses.
         ("url", Some(u)) if (u.starts_with("http://") || u.starts_with("https://"))
-            && u.split('/').nth(2).and_then(|h| h.split(':').next()).is_some_and(|h| h.ends_with(&format!(".{}", tld()))) => u.into(),
+            && u.split('/').nth(2).and_then(|h| h.split(':').next()).is_some_and(|h| {
+                h.ends_with(&format!(".{}", tld())) || (u.starts_with("https://") && h.ends_with(".trycloudflare.com"))
+            }) => u.into(),
         ("author", _) => AUTHOR_URL.into(),
         ("sponsor", _) => SPONSOR_URL.into(),
         ("github", _) => GITHUB_URL.into(),
@@ -1710,6 +1762,8 @@ fn show_window(app: &AppHandle) {
 fn quit(app: &AppHandle) {
     let app = app.clone();
     std::thread::spawn(move || {
+        let shares = std::mem::take(&mut app.state::<AppState>().lock().shares);
+        drop(shares);
         let stack = app.state::<AppState>().lock().stack.take();
         drop(stack);
         app.exit(0);
@@ -1868,7 +1922,7 @@ fn main() {
     builder
         .manage(AppState {
             home,
-            inner: Mutex::new(Inner { settings, stack: None, starting: false, update: None }),
+            inner: Mutex::new(Inner { settings, stack: None, starting: false, update: None, shares: HashMap::new() }),
             busy: AtomicBool::new(false),
         })
         .invoke_handler(tauri::generate_handler![
@@ -1880,7 +1934,7 @@ fn main() {
             languages, translations, set_language, conf, set_conf, delete_project, clear_cache, apps, new_password, install_app, save_credentials,
             port_doctor, logs, log_tail, save_cron,
             deploy_info, deploy_save, deploy_forget, deploy_status, deploy_publish, deploy_download, deploy_clone, open_db,
-            set_dbadmin, set_db_password, import_sources, import_scan, import_run, pick_folder, import_sql, whats_new, notes_seen
+            set_dbadmin, set_db_password, import_sources, import_scan, import_run, pick_folder, import_sql, share_project, unshare_project, whats_new, notes_seen
         ])
         .on_window_event(|window, event| {
             // The close button hides to the tray; quitting is in the tray menu.

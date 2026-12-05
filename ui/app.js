@@ -145,7 +145,10 @@ function renderProjects(list) {
   }
   body.innerHTML = list.map((p) => `<tr>
     <td><span class="p-name">${esc(p.name)}</span>
-      <span class="p-url" data-missing="${!p.hosts}">${p.hosts ? esc(p.url.replace(/^https?:\/\//, "").replace(/\/$/, "")) : esc(t("hosts entry missing"))}</span></td>
+      <span class="p-url" data-missing="${!p.hosts}">${p.hosts ? esc(p.url.replace(/^https?:\/\//, "").replace(/\/$/, "")) : esc(t("hosts entry missing"))}</span>
+      ${p.share ? `<span class="p-share">${icon("globe")}<button class="link-btn" type="button" data-url="${esc(p.share)}" title="${esc(t("Open the shared address"))}">${esc(p.share.replace(/^https:\/\//, ""))}</button>
+        <button class="icon-btn" type="button" data-copy="${esc(p.share)}" title="${esc(t("Copy"))}" aria-label="${esc(`${t("Copy")}: ${p.share}`)}">${icon("copy")}</button>
+        <button class="btn btn-quiet btn-small" type="button" data-unshare="${esc(p.name)}">${esc(t("Stop sharing"))}</button></span>` : ""}</td>
     <td><span class="stack-tag">${esc(p.stack)}</span></td>
     <td class="num">${esc(p.php)}</td>
     <td class="num">${bytes(p.size)}</td>
@@ -156,6 +159,7 @@ function renderProjects(list) {
       ${overview.settings.mysql ? `<button class="icon-btn" type="button" data-dbopen="${esc(p.name)}" title="${esc(t("Open the database"))}" aria-label="${esc(`${t("Open the database")}: ${p.name}`)}">${icon("database")}</button>` : ""}
       ${p.server ? `<button class="icon-btn" type="button" data-deploy="${esc(p.name)}" title="${esc(t("Publish to the server"))}" aria-label="${esc(`${t("Publish to the server")}: ${p.name}`)}">${icon("upload")}</button>` : ""}
       ${overview.tools?.code ? `<button class="icon-btn" type="button" data-tool="code" data-project="${esc(p.name)}" title="${esc(t("Open in VS Code"))}" aria-label="${esc(`${t("Open in VS Code")}: ${p.name}`)}">${icon("code")}</button>` : ""}
+      ${p.share ? "" : `<button class="icon-btn" type="button" data-share="${esc(p.name)}" title="${esc(t("Share on the internet (temporary https address)"))}" aria-label="${esc(`${t("Share on the internet (temporary https address)")}: ${p.name}`)}">${icon("globe")}</button>`}
       <button class="icon-btn" type="button" data-backup="${esc(p.name)}" title="${esc(t("Back up (files + database)"))}" aria-label="${esc(`${t("Back up (files + database)")}: ${p.name}`)}">${icon("archive")}</button>
       <button class="icon-btn" type="button" data-settings="${esc(p.name)}" aria-expanded="false" title="${esc(t("Project settings"))}" aria-label="${esc(`${t("Project settings")}: ${p.name}`)}">${icon("settings")}</button>
     </div></td>
@@ -372,6 +376,14 @@ document.addEventListener("click", async (event) => {
     else if (d.action === "apply") await run(el, "apply_configs", {}, t("Applying…"));
     else if (d.edit) await invoke("edit_config", { target: d.edit });
     else if (d.dbCreate) { await run(el, "create_project_db", { name: d.dbCreate }); renderProjectDb(el.closest("[data-db-line]"), d.dbCreate); }
+    else if (d.share) {
+      const url = await run(el, "share_project", { name: d.share }, t("Opening a public address for {name}… The first time cloudflared is downloaded.", { name: d.share }));
+      let copied = true;
+      try { await navigator.clipboard.writeText(url); } catch { copied = false; }
+      say(copied ? t("{name} is on the internet at {url} (copied). Anyone with the address can open it.", { name: d.share, url })
+        : t("{name} is on the internet at {url}. Anyone with the address can open it.", { name: d.share, url }), "ok");
+    }
+    else if (d.unshare) { await run(el, "unshare_project", { name: d.unshare }); say(t("Sharing stopped."), "ok"); }
     else if (d.dbImport) {
       if (await run(el, "import_sql", { name: d.dbImport })) renderProjectDb(el.closest("[data-db-line]"), d.dbImport);
     }
