@@ -9,6 +9,7 @@ mod catalog;
 mod dbadmin;
 mod deploy;
 mod devserver;
+mod doctor;
 mod core;
 mod import;
 mod mysql;
@@ -609,6 +610,46 @@ fn open_tool(state: tauri::State<'_, AppState>, tool: String, name: Option<Strin
     }
     let settings = state.lock().settings.clone();
     services::open_tool(&state.home, &settings, &tool, name.as_deref())
+}
+
+/// Problems that keep a project from opening, each with a one-click fix.
+#[tauri::command]
+async fn project_doctor(app: AppHandle, name: String) -> Res<Value> {
+    if !valid_name(&name) {
+        return Err(t!("Invalid project name."));
+    }
+    blocking(&app, move |state| {
+        let dir = state.home.join("www").join(&name);
+        if !dir.is_dir() {
+            return Err(t!("Unknown project."));
+        }
+        let (settings, dev_running) = {
+            let mut inner = state.lock();
+            inner.devs.retain(|_, dev| dev.alive());
+            (inner.settings.clone(), inner.devs.contains_key(&name))
+        };
+        let db = state.db();
+        let databases = db.as_ref().and_then(|d| d.databases().ok()).unwrap_or_default();
+        let ctx = doctor::Context {
+            db: db.as_ref(),
+            databases,
+            dev_running,
+            dev_command: settings.dev.get(&name).cloned().or_else(|| devserver::default_command(&dir)),
+        };
+        Ok(Value::Array(doctor::check(&state.home, &settings, &name, &ctx)))
+    })
+    .await
+}
+
+/// Runs a doctor fix that has no command of its own (.env, database, DB_PORT).
+#[tauri::command]
+async fn doctor_fix(app: AppHandle, name: String, action: String) -> Res<String> {
+    exclusive(&app, move |state| {
+        let settings = state.lock().settings.clone();
+        let db = state.db();
+        doctor::fix(&state.home, &settings, &name, &action, db.as_ref())
+    })
+    .await
 }
 
 /// Ready commands for a project: npm and Composer scripts, Artisan, Symfony console.
@@ -2075,7 +2116,7 @@ fn main() {
             languages, translations, set_language, conf, set_conf, delete_project, clear_cache, apps, new_password, install_app, save_credentials,
             port_doctor, logs, log_tail, save_cron,
             deploy_info, deploy_save, deploy_forget, deploy_status, deploy_publish, deploy_download, deploy_clone, open_db,
-            set_dbadmin, set_db_password, import_sources, import_scan, import_run, pick_folder, import_sql, share_project, unshare_project, start_dev, stop_dev, project_commands, run_project_command, whats_new, notes_seen
+            set_dbadmin, set_db_password, import_sources, import_scan, import_run, pick_folder, import_sql, share_project, unshare_project, start_dev, stop_dev, project_commands, run_project_command, project_doctor, doctor_fix, whats_new, notes_seen
         ])
         .on_window_event(|window, event| {
             // The close button hides to the tray; quitting is in the tray menu.

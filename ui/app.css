@@ -616,5 +616,11 @@ legend { padding: 0; margin-bottom: 8px; font-size: 13px; font-weight: 650; }
 .notes-list li { display: grid; gap: 2px; padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--plate); }
 .notes-list li span { color: var(--muted); line-height: 1.5; }
 .project-panel .port-input { width: 96px; }
+.doctor-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; flex: 1 1 420px; }
+.doctor-list li { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding-left: 14px; position: relative; }
+.doctor-list li::before { content: ""; position: absolute; left: 0; top: .55em; width: 7px; height: 7px; border-radius: 50%; background: var(--amber); }
+.doctor-ok { color: var(--muted); }
+.project-panel [data-doctor-line] { align-items: flex-start; }
+.project-panel [data-doctor-line] .panel-title { padding-top: 6px; }
 .project-panel .cmd-input { width: 220px; font: 12.5px ui-monospace, "Cascadia Mono", Consolas, monospace; }
 .stack-tag .dev-dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--lamp); margin-right: 5px; vertical-align: 1px; }
