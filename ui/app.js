@@ -192,12 +192,13 @@ function toggleProjectSettings(button, name) {
       ${overview.tools.code ? `<button class="btn" type="button" data-tool="code" data-project="${esc(name)}">${icon("code")}<span>VS Code</span></button>` : ""}
       <span class="hint">${esc(t("php and composer use this project's PHP version there."))}</span>
     </div>
+    <form class="panel-line" data-cmd-form><span class="panel-title">${esc(t("Commands"))}</span><span class="hint">${esc(t("Loading…"))}</span></form>
     <div class="panel-line"><span class="panel-title">${esc(t("Server"))}</span>
       ${p.server
         ? `<button class="btn btn-primary" type="button" data-deploy="${esc(name)}">${icon("upload")}<span>${esc(t("Changes and publish"))}</span></button><span class="hint">${esc(p.server)}</span>`
         : `<button class="btn" type="button" data-deploy="${esc(name)}">${icon("upload")}<span>${esc(t("Connect to a server (FTP / SFTP)"))}</span></button><span class="hint">${esc(t("Publish only the files you changed."))}</span>`}
     </div>
-    <form class="panel-line" data-dev-form><span class="panel-title">${esc(t("Dev server"))}</span>
+    <form class="panel-line" data-dev-form${p.devCommand || p.dev || p.proxy ? "" : " hidden"}><span class="panel-title">${esc(t("Dev server"))}</span>
       <input name="command" type="text" maxlength="500" placeholder="npm run dev" value="${esc(p.devCommand || "")}" aria-label="${esc(t("Command that starts the dev server"))}" class="cmd-input" spellcheck="false">
       ${p.dev ? `<button class="btn" type="submit">${esc(t("Restart"))}</button>
         <button class="btn btn-quiet" type="button" data-dev-stop="${esc(name)}">${icon("stop")}<span>${esc(t("Stop"))}</span></button>`
@@ -221,6 +222,7 @@ function toggleProjectSettings(button, name) {
       <span class="hint">${esc(t("A backup of the files and the database is taken first."))}</span>
     </div></div></td></tr>`);
   renderProjectDb(row.nextElementSibling.querySelector("[data-db-line]"), name);
+  renderProjectCommands(row.nextElementSibling.querySelector("[data-cmd-form]"), name);
   button.setAttribute("aria-expanded", "true");
   row.nextElementSibling.querySelector("[data-dev-form]").addEventListener("submit", async (event) => {
     event.preventDefault();
@@ -240,6 +242,28 @@ function toggleProjectSettings(button, name) {
       say(t("{name} now runs on {version}.", { name, version: versionLabel(event.target.elements.php.value) }), "ok");
       refreshOverview();
     } catch { /* message shown */ }
+  });
+}
+
+/** Ready commands (npm, Composer, Artisan…) in a list, plus any command; each opens a console window. */
+async function renderProjectCommands(form, name) {
+  let list = [];
+  try { list = await invoke("project_commands", { name }); } catch { /* none */ }
+  const groups = [...new Set(list.map((c) => c.group))];
+  const other = `<option value="">${esc(t("Other command…"))}</option>`;
+  form.innerHTML = `<span class="panel-title">${esc(t("Commands"))}</span>
+    ${list.length ? `<select name="pick" aria-label="${esc(t("Command"))}" class="cmd-input">${groups.map((g) => `<optgroup label="${esc(g)}">${list.filter((c) => c.group === g).map((c) => `<option>${esc(c.command)}</option>`).join("")}</optgroup>`).join("")}${other}</select>` : ""}
+    <input name="command" type="text" maxlength="500" placeholder="php artisan make:model Post" aria-label="${esc(t("Command"))}" class="cmd-input" spellcheck="false"${list.length ? " hidden" : ""}>
+    <button class="btn" type="submit">${icon("terminal")}<span>${esc(t("Run"))}</span></button>
+    <span class="hint">${esc(t("Opens a console in the project folder with its PHP; the window stays open."))}</span>`;
+  const pick = form.elements.pick;
+  const input = form.elements.command;
+  pick?.addEventListener("change", () => { input.hidden = pick.value !== ""; if (!input.hidden) input.focus(); });
+  form.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const command = (pick && pick.value) || input.value.trim();
+    if (!command) { input.focus(); return; }
+    try { await run(event.submitter, "run_project_command", { name, command }); } catch { /* message shown */ }
   });
 }
 

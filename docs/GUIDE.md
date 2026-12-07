@@ -79,6 +79,7 @@ The **tray icon** has a short menu: status, open the window, start/stop/restart,
 | Start a project from a Git repository | Overview → New project → From a Git repository | Needs Git for Windows; `locarust.txt` goes into `.git\info\exclude`, not `.gitignore` |
 | Show a project on the internet (temporary https address) | Overview → globe button on the project row | Cloudflare quick tunnel; `logs\share-<project>.log` |
 | Send a project's address to a dev server (Vite, Node…) | Overview → project settings → Proxy | `locarust.json` → `projects.<name>.proxy` |
+| Run a project command (npm / Composer script, Artisan…) | Overview → project settings → Commands | Nothing stored; the command opens in a console window (`cmd /K`) in the project folder |
 | Start a project's dev server (`npm run dev`) | Overview → play button, or project settings → Dev server | `locarust.json` → `projects.<name>.dev` (only when not the package.json default); output in `logs\dev-<name>.log` |
 | Delete a project | Overview → project settings → Delete project | Backup first, then folder, database, hosts entry, certificate |
 
