@@ -149,7 +149,7 @@ function renderProjects(list) {
       ${p.share ? `<span class="p-share">${icon("globe")}<button class="link-btn" type="button" data-url="${esc(p.share)}" title="${esc(t("Open the shared address"))}">${esc(p.share.replace(/^https:\/\//, ""))}</button>
         <button class="icon-btn" type="button" data-copy="${esc(p.share)}" title="${esc(t("Copy"))}" aria-label="${esc(`${t("Copy")}: ${p.share}`)}">${icon("copy")}</button>
         <button class="btn btn-quiet btn-small" type="button" data-unshare="${esc(p.name)}">${esc(t("Stop sharing"))}</button></span>` : ""}</td>
-    <td><span class="stack-tag">${p.proxy ? esc(t("Proxy → :{port}", { port: p.proxy })) : esc(p.stack)}</span></td>
+    <td><span class="stack-tag"${p.dev ? ` title="${esc(t("Dev server running"))}"` : ""}>${p.dev ? '<span class="dev-dot"></span>' : ""}${p.proxy ? esc(t("Proxy → :{port}", { port: p.proxy })) : esc(p.stack)}</span></td>
     <td class="num">${esc(p.php)}</td>
     <td class="num">${bytes(p.size)}</td>
     <td><div class="p-actions">
@@ -159,6 +159,8 @@ function renderProjects(list) {
       ${overview.settings.mysql ? `<button class="icon-btn" type="button" data-dbopen="${esc(p.name)}" title="${esc(t("Open the database"))}" aria-label="${esc(`${t("Open the database")}: ${p.name}`)}">${icon("database")}</button>` : ""}
       ${p.server ? `<button class="icon-btn" type="button" data-deploy="${esc(p.name)}" title="${esc(t("Publish to the server"))}" aria-label="${esc(`${t("Publish to the server")}: ${p.name}`)}">${icon("upload")}</button>` : ""}
       ${overview.tools?.code ? `<button class="icon-btn" type="button" data-tool="code" data-project="${esc(p.name)}" title="${esc(t("Open in VS Code"))}" aria-label="${esc(`${t("Open in VS Code")}: ${p.name}`)}">${icon("code")}</button>` : ""}
+      ${p.dev ? `<button class="icon-btn" type="button" data-dev-stop="${esc(p.name)}" title="${esc(t("Stop the dev server"))}" aria-label="${esc(`${t("Stop the dev server")}: ${p.name}`)}">${icon("stop")}</button>`
+        : p.devCommand ? `<button class="icon-btn" type="button" data-dev-start="${esc(p.name)}" title="${esc(t("Start the dev server ({command})", { command: p.devCommand }))}" aria-label="${esc(`${t("Start the dev server ({command})", { command: p.devCommand })}: ${p.name}`)}">${icon("play")}</button>` : ""}
       ${p.share ? "" : `<button class="icon-btn" type="button" data-share="${esc(p.name)}" title="${esc(t("Share on the internet (temporary https address)"))}" aria-label="${esc(`${t("Share on the internet (temporary https address)")}: ${p.name}`)}">${icon("globe")}</button>`}
       <button class="icon-btn" type="button" data-backup="${esc(p.name)}" title="${esc(t("Back up (files + database)"))}" aria-label="${esc(`${t("Back up (files + database)")}: ${p.name}`)}">${icon("archive")}</button>
       <button class="icon-btn" type="button" data-settings="${esc(p.name)}" aria-expanded="false" title="${esc(t("Project settings"))}" aria-label="${esc(`${t("Project settings")}: ${p.name}`)}">${icon("settings")}</button>
@@ -195,6 +197,13 @@ function toggleProjectSettings(button, name) {
         ? `<button class="btn btn-primary" type="button" data-deploy="${esc(name)}">${icon("upload")}<span>${esc(t("Changes and publish"))}</span></button><span class="hint">${esc(p.server)}</span>`
         : `<button class="btn" type="button" data-deploy="${esc(name)}">${icon("upload")}<span>${esc(t("Connect to a server (FTP / SFTP)"))}</span></button><span class="hint">${esc(t("Publish only the files you changed."))}</span>`}
     </div>
+    <form class="panel-line" data-dev-form><span class="panel-title">${esc(t("Dev server"))}</span>
+      <input name="command" type="text" maxlength="500" placeholder="npm run dev" value="${esc(p.devCommand || "")}" aria-label="${esc(t("Command that starts the dev server"))}" class="cmd-input" spellcheck="false">
+      ${p.dev ? `<button class="btn" type="submit">${esc(t("Restart"))}</button>
+        <button class="btn btn-quiet" type="button" data-dev-stop="${esc(name)}">${icon("stop")}<span>${esc(t("Stop"))}</span></button>`
+        : `<button class="btn btn-primary" type="submit">${icon("play")}<span>${esc(t("Start"))}</span></button>`}
+      <button class="btn btn-quiet" type="button" data-dev-log="${esc(name)}">${esc(t("Output"))}</button>
+      <span class="hint">${esc(t("Runs in the project folder with Locarust's Node and PHP; the port it prints becomes the proxy. Stops with the services."))}</span></form>
     <form class="panel-line" data-proxy-form><span class="panel-title">${esc(t("Proxy"))}</span>
       <input name="port" type="number" min="1" max="65535" placeholder="5173" value="${p.proxy || ""}" aria-label="${esc(t("Dev server port"))}" class="port-input">
       <button class="btn${p.proxy ? "" : " btn-primary"}" type="submit">${esc(p.proxy ? t("Change") : t("Apply"))}</button>
@@ -213,6 +222,10 @@ function toggleProjectSettings(button, name) {
     </div></div></td></tr>`);
   renderProjectDb(row.nextElementSibling.querySelector("[data-db-line]"), name);
   button.setAttribute("aria-expanded", "true");
+  row.nextElementSibling.querySelector("[data-dev-form]").addEventListener("submit", async (event) => {
+    event.preventDefault();
+    await startDev(event.submitter, name, event.target.elements.command.value);
+  });
   row.nextElementSibling.querySelector("[data-proxy-form]").addEventListener("submit", async (event) => {
     event.preventDefault();
     const port = Number(event.target.elements.port.value);
@@ -228,6 +241,21 @@ function toggleProjectSettings(button, name) {
       refreshOverview();
     } catch { /* message shown */ }
   });
+}
+
+async function startDev(el, name, command) {
+  try {
+    const msg = await run(el, "start_dev", { name, command }, t("Starting the dev server for {name}…", { name }));
+    say(msg, "ok");
+  } catch { /* message shown */ }
+}
+
+/** Opens LR Tools → Logs on one file. */
+async function openLog(file) {
+  selectTab($("tab-tools"));
+  showPane("logs");
+  await refreshLogs();
+  if ([...$("log-file").options].some((o) => o.value === file)) { $("log-file").value = file; await showLog(); }
 }
 
 async function renderProjectDb(line, name) {
@@ -395,6 +423,9 @@ document.addEventListener("click", async (event) => {
         : t("{name} is on the internet at {url}. Anyone with the address can open it.", { name: d.share, url }), "ok");
     }
     else if (d.proxyOff) await run(el, "set_project_proxy", { name: d.proxyOff, port: 0 });
+    else if (d.devStart) await startDev(el, d.devStart, overview.projects.find((p) => p.name === d.devStart)?.devCommand || "");
+    else if (d.devStop) { await run(el, "stop_dev", { name: d.devStop }); say(t("Dev server stopped."), "ok"); }
+    else if (d.devLog) await openLog(`dev-${d.devLog}.log`);
     else if (d.unshare) { await run(el, "unshare_project", { name: d.unshare }); say(t("Sharing stopped."), "ok"); }
     else if (d.dbImport) {
       if (await run(el, "import_sql", { name: d.dbImport })) renderProjectDb(el.closest("[data-db-line]"), d.dbImport);

@@ -616,3 +616,5 @@ legend { padding: 0; margin-bottom: 8px; font-size: 13px; font-weight: 650; }
 .notes-list li { display: grid; gap: 2px; padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--plate); }
 .notes-list li span { color: var(--muted); line-height: 1.5; }
 .project-panel .port-input { width: 96px; }
+.project-panel .cmd-input { width: 220px; font: 12.5px ui-monospace, "Cascadia Mono", Consolas, monospace; }
+.stack-tag .dev-dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--lamp); margin-right: 5px; vertical-align: 1px; }
