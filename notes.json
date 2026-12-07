@@ -1,4 +1,20 @@
 {
+  "0.10.0": {
+    "en": [
+      { "title": "Dev server in one click", "text": "The play button on a Node project starts its dev server (npm run dev) for you. The port it prints becomes the project's proxy, so myapp.test opens it; it stops with the services. Output is under LR Tools → Logs." },
+      { "title": "Project doctor", "text": "Project settings open with a check of what keeps the project from working: not in hosts, wrong PHP version for composer.json, no vendor or node_modules, no .env or APP_KEY, missing database, wrong DB_PORT. Each has a fix button." },
+      { "title": "Project commands", "text": "Project settings → Commands: the project's npm and Composer scripts, Artisan and Symfony console commands in a list. One click runs it in a console with the project's PHP." },
+      { "title": "Command palette", "text": "Ctrl+K: type part of a project or action name (\"shop terminal\", \"logs\") and press Enter." },
+      { "title": "Fits the screen", "text": "The window opens sized to your screen; in a narrow window the services go on top instead of the page overflowing." }
+    ],
+    "tr": [
+      { "title": "Tek tıkla geliştirme sunucusu", "text": "Node projesindeki oynat butonu geliştirme sunucusunu (npm run dev) sizin için başlatır. Yazdığı port projenin proxy'si olur, uygulamam.test onu açar; servislerle birlikte durur. Çıktısı LR Tools → Loglar'da." },
+      { "title": "Proje doktoru", "text": "Proje ayarları, projeyi çalıştırmayan sorunların kontrolüyle açılır: hosts'ta yok, PHP sürümü composer.json'a uymuyor, vendor ya da node_modules yok, .env ya da APP_KEY yok, veritabanı yok, DB_PORT yanlış. Her birinin düzeltme butonu var." },
+      { "title": "Proje komutları", "text": "Proje ayarları → Komutlar: projenin npm ve Composer script'leri, Artisan ve Symfony console komutları bir listede. Tek tıkla projenin PHP'siyle bir konsolda çalışır." },
+      { "title": "Komut paleti", "text": "Ctrl+K: proje ya da eylem adının bir kısmını yazın (\"magaza terminal\", \"log\") ve Enter'a basın." },
+      { "title": "Ekrana uyan pencere", "text": "Pencere ekranınıza göre boyutlanarak açılır; dar pencerede sayfa taşmaz, servisler üste geçer." }
+    ]
+  },
   "0.9.0": {
     "en": [
       { "title": "New project from a Git repository", "text": "New project → From a Git repository: paste an https:// or git@ address. It is cloned with Git for Windows, Composer packages are installed, and a Laravel .env gets its key, database and migrations." },
