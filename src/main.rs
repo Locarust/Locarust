@@ -1938,6 +1938,19 @@ fn show_window(app: &AppHandle) {
     }
 }
 
+/// First size: about 80% of the screen's work area (taskbar excluded), at most 1280 x 860, centered.
+/// A small laptop screen gets a window that fits; a large one does not get a huge window.
+fn fit_window(app: &AppHandle) {
+    let Some(window) = app.get_webview_window("main") else { return };
+    let Ok(Some(monitor)) = window.current_monitor().or_else(|_| window.primary_monitor()) else { return };
+    let scale = monitor.scale_factor();
+    let area = monitor.work_area().size.to_logical::<f64>(scale);
+    let width = (area.width * 0.8).clamp(720.0_f64.min(area.width), 1280.0);
+    let height = (area.height * 0.85).clamp(520.0_f64.min(area.height), 860.0);
+    let _ = window.set_size(tauri::LogicalSize::new(width, height));
+    let _ = window.center();
+}
+
 /// Stops the services gracefully and exits.
 fn quit(app: &AppHandle) {
     let app = app.clone();
@@ -2127,6 +2140,7 @@ fn main() {
         })
         .setup(move |app| {
             build_tray(app)?;
+            fit_window(app.handle());
             let handle = app.handle().clone();
             std::thread::spawn(move || watch(handle));
             let handle = app.handle().clone();
