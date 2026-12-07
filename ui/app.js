@@ -138,6 +138,8 @@ $("master").addEventListener("click", async () => {
 function renderProjects(list) {
   $("project-count").textContent = list.length ? `· ${list.length}` : "";
   const body = $("projects");
+  // A refresh keeps the open project settings open (rebuilt with the new data).
+  const openName = body.querySelector(".settings-row")?.previousElementSibling?.querySelector("[data-settings]")?.dataset.settings;
   if (!list.length) {
     body.innerHTML = `<tr class="empty"><td colspan="5"><strong>${esc(t("No projects yet."))}</strong>
       ${esc(t("Start with New project or put a folder in www; every folder opens at its own address."))}</td></tr>`;
@@ -166,6 +168,8 @@ function renderProjects(list) {
       <button class="icon-btn" type="button" data-settings="${esc(p.name)}" aria-expanded="false" title="${esc(t("Project settings"))}" aria-label="${esc(`${t("Project settings")}: ${p.name}`)}">${icon("settings")}</button>
     </div></td>
   </tr>`).join("");
+  const reopen = openName && [...body.querySelectorAll("[data-settings]")].find((b) => b.dataset.settings === openName);
+  if (reopen) toggleProjectSettings(reopen, openName);
 }
 
 function phpOptions(selected) {
@@ -183,6 +187,7 @@ function toggleProjectSettings(button, name) {
   const p = overview.projects.find((x) => x.name === name);
   const web = overview.web === "apache" ? "Apache" : "nginx";
   row.insertAdjacentHTML("afterend", `<tr class="settings-row"><td colspan="5"><div class="project-panel">
+    <div class="panel-line" data-doctor-line><span class="panel-title">${esc(t("Check"))}</span><span class="hint">${esc(t("Checking…"))}</span></div>
     <form class="panel-line"><span class="panel-title">PHP</span><select name="php" aria-label="${esc(t("PHP version"))}">${phpOptions(p.phpFolder)}</select>
       <button class="btn btn-primary" type="submit">${esc(t("Apply"))}</button>
       <span class="hint">${esc(t("Only {name} runs on this version.", { name }))}</span></form>
@@ -223,6 +228,7 @@ function toggleProjectSettings(button, name) {
     </div></div></td></tr>`);
   renderProjectDb(row.nextElementSibling.querySelector("[data-db-line]"), name);
   renderProjectCommands(row.nextElementSibling.querySelector("[data-cmd-form]"), name);
+  renderDoctor(row.nextElementSibling.querySelector("[data-doctor-line]"), name);
   button.setAttribute("aria-expanded", "true");
   row.nextElementSibling.querySelector("[data-dev-form]").addEventListener("submit", async (event) => {
     event.preventDefault();
@@ -243,6 +249,39 @@ function toggleProjectSettings(button, name) {
       refreshOverview();
     } catch { /* message shown */ }
   });
+}
+
+/** Project doctor: what keeps the project from opening, each with a fix button. */
+async function renderDoctor(line, name) {
+  const title = `<span class="panel-title">${esc(t("Check"))}</span>`;
+  let list;
+  try { list = await invoke("project_doctor", { name }); } catch (e) { line.innerHTML = `${title}<span class="hint">${esc(String(e))}</span>`; return; }
+  const again = `<button class="btn btn-quiet btn-small" type="button" data-doctor-again="${esc(name)}">${esc(t("Check again"))}</button>`;
+  if (!list.length) {
+    line.innerHTML = `${title}<span class="doctor-ok">${esc(t("No problems found."))}</span>${again}`;
+    return;
+  }
+  line.innerHTML = `${title}<ul class="doctor-list">${list.map((p) => `<li><span>${esc(p.text)}</span>${p.label
+    ? `<button class="btn btn-small" type="button" data-doctor-fix="${esc(name)}"${p.action ? ` data-fix-action="${esc(p.action)}"` : ""}${p.command ? ` data-fix-command="${esc(p.command)}"` : ""}>${esc(p.label)}</button>` : ""}</li>`).join("")}</ul>${again}`;
+}
+
+async function doctorFix(el, name) {
+  const { fixAction: action, fixCommand: command } = el.dataset;
+  if (command) {
+    await run(el, "run_project_command", { name, command });
+    say(t("{command} is running in a console window; check again when it is done.", { command }), "ok");
+    return;
+  }
+  if (action === "hosts") await run(el, "fix_hosts", {}, t("Waiting for administrator approval…"));
+  else if (action === "dev") await startDev(el, name, overview.projects.find((p) => p.name === name)?.devCommand || "");
+  else if (action.startsWith("php:")) {
+    const php = action.slice(4);
+    const restart = await run(el, "set_project_php", { name, php });
+    if (restart) await run(null, "restart", {}, t("Restarting with the new PHP version…"));
+    say(t("{name} now runs on {version}.", { name, version: versionLabel(php) }), "ok");
+  } else say(await run(el, "doctor_fix", { name, action }), "ok");
+  // Rebuilds the open panel, so the check runs again.
+  await refreshOverview();
 }
 
 /** Ready commands (npm, Composer, Artisan…) in a list, plus any command; each opens a console window. */
@@ -450,6 +489,8 @@ document.addEventListener("click", async (event) => {
     else if (d.devStart) await startDev(el, d.devStart, overview.projects.find((p) => p.name === d.devStart)?.devCommand || "");
     else if (d.devStop) { await run(el, "stop_dev", { name: d.devStop }); say(t("Dev server stopped."), "ok"); }
     else if (d.devLog) await openLog(`dev-${d.devLog}.log`);
+    else if (d.doctorFix) await doctorFix(el, d.doctorFix);
+    else if (d.doctorAgain) await renderDoctor(el.closest("[data-doctor-line]"), d.doctorAgain);
     else if (d.unshare) { await run(el, "unshare_project", { name: d.unshare }); say(t("Sharing stopped."), "ok"); }
     else if (d.dbImport) {
       if (await run(el, "import_sql", { name: d.dbImport })) renderProjectDb(el.closest("[data-db-line]"), d.dbImport);

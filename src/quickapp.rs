@@ -167,7 +167,7 @@ pub(crate) fn run(home: &Path, mut cmd: Command, what: &str, progress: Progress)
 }
 
 /// Sets keys in a .env file: replaces the existing line (commented-out ones too) or appends it.
-fn env_set(file: &Path, pairs: &[(&str, String)]) -> Result<(), String> {
+pub(crate) fn env_set(file: &Path, pairs: &[(&str, String)]) -> Result<(), String> {
     let text = fs::read_to_string(file).unwrap_or_default();
     let mut lines: Vec<String> = text.lines().map(String::from).collect();
     for (key, value) in pairs {
