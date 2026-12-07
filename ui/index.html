@@ -30,6 +30,7 @@
     <symbol id="i-plug" viewBox="0 0 16 16"><path d="M5.5 1.75v3"/><path d="M10.5 1.75v3"/><path d="M3.75 4.75h8.5v2.5a4.25 4.25 0 0 1-8.5 0z"/><path d="M8 11.5v2.75"/></symbol>
     <symbol id="i-globe" viewBox="0 0 16 16"><circle cx="8" cy="8" r="5.75"/><path d="M2.25 8h11.5"/><path d="M8 2.25c1.6 1.6 2.4 3.5 2.4 5.75S9.6 12.15 8 13.75C6.4 12.15 5.6 10.25 5.6 8S6.4 3.85 8 2.25z"/></symbol>
     <symbol id="i-code" viewBox="0 0 16 16"><path d="m5.5 4.5-3.5 3.5 3.5 3.5"/><path d="m10.5 4.5 3.5 3.5-3.5 3.5"/></symbol>
+    <symbol id="i-search" viewBox="0 0 16 16"><circle cx="7" cy="7" r="4.25"/><path d="m10.25 10.25 3.5 3.5"/></symbol>
     <symbol id="i-play" viewBox="0 0 16 16"><path d="M5 3.25v9.5l7.5-4.75z"/></symbol>
     <symbol id="i-stop" viewBox="0 0 16 16"><rect x="3.75" y="3.75" width="8.5" height="8.5" rx="1"/></symbol>
   </defs>
@@ -47,6 +48,7 @@
   </button>
 </header>
 
+<div class="tabbar">
 <nav class="tabs" role="tablist" aria-label="Sections">
   <button role="tab" id="tab-overview" aria-controls="view-overview" aria-selected="true">Overview</button>
   <button role="tab" id="tab-apps" aria-controls="view-apps" aria-selected="false" tabindex="-1">Apps</button>
@@ -55,6 +57,8 @@
   <button role="tab" id="tab-tools" aria-controls="view-tools" aria-selected="false" tabindex="-1">LR Tools</button>
   <button role="tab" id="tab-settings" aria-controls="view-settings" aria-selected="false" tabindex="-1">Settings</button>
 </nav>
+<button id="palette-open" class="palette-open" type="button" title="Search projects and actions (Ctrl+K)"><svg class="icon"><use href="#i-search"/></svg><span>Search</span><kbd>Ctrl K</kbd></button>
+</div>
 
 <main>
   <section id="view-overview" class="view overview" role="tabpanel" aria-labelledby="tab-overview">
@@ -566,6 +570,11 @@
       <form method="dialog"><button class="btn btn-primary" type="submit">Close</button></form>
     </div>
   </div>
+</dialog>
+
+<dialog id="palette" class="palette" aria-label="Search projects and actions">
+  <input id="palette-input" type="text" placeholder="Search projects and actions…" aria-label="Search projects and actions…" autocomplete="off" spellcheck="false" role="combobox" aria-controls="palette-list" aria-expanded="true" aria-autocomplete="list">
+  <ul id="palette-list" class="palette-list" role="listbox" aria-label="Results"></ul>
 </dialog>
 
 <dialog id="lang-dialog" class="lang-dialog" aria-labelledby="lang-title">

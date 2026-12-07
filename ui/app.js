@@ -1684,3 +1684,87 @@ startLanguage()
     poll();
     refreshOverview().catch((e) => say(String(e), "error"));
   });
+
+// ---------- Command palette (Ctrl+K) ----------
+
+/** Everything the palette can do: project buttons (taken from the rows, so they are already
+ *  translated and always in step), the tabs, the LR Tools pages and the header actions. */
+function paletteEntries() {
+  const entries = [];
+  const label = (el) => el.getAttribute("title") || el.textContent.trim();
+  for (const p of overview?.projects || []) {
+    const row = [...document.querySelectorAll("#projects [data-settings]")].find((b) => b.dataset.settings === p.name)?.closest("tr");
+    if (!row) continue;
+    for (const b of row.querySelectorAll(".p-actions button")) {
+      entries.push({ text: label(b), group: p.name, run: () => { selectTab($("tab-overview")); b.click(); } });
+    }
+  }
+  for (const tab of tabs) entries.push({ text: tab.textContent.trim(), group: t("Go to"), run: () => selectTab(tab) });
+  for (const b of document.querySelectorAll(".tool-nav [data-pane]")) {
+    entries.push({ text: b.textContent.trim(), group: $("tab-tools").textContent.trim(), run: () => { selectTab($("tab-tools")); showPane(b.dataset.pane); } });
+  }
+  for (const b of [$("master"), $("new-project"), document.querySelector("[data-deploy-clone]")]) {
+    if (b) entries.push({ text: b.textContent.trim(), group: "Locarust", run: () => { selectTab($("tab-overview")); b.click(); } });
+  }
+  return entries;
+}
+
+let paletteItems = [];
+let paletteIndex = 0;
+
+function renderPalette() {
+  const words = $("palette-input").value.toLocaleLowerCase(locale).split(/\s+/).filter(Boolean);
+  const all = paletteEntries();
+  paletteItems = all.filter((e) => {
+    const hay = `${e.group} ${e.text}`.toLocaleLowerCase(locale);
+    return words.every((w) => hay.includes(w));
+  }).slice(0, 60);
+  paletteIndex = Math.min(paletteIndex, Math.max(0, paletteItems.length - 1));
+  $("palette-list").innerHTML = paletteItems.length
+    ? paletteItems.map((e, i) => `<li role="option" id="pl-${i}" data-index="${i}" aria-selected="${i === paletteIndex}"><span>${esc(e.text)}</span><span class="pl-group">${esc(e.group)}</span></li>`).join("")
+    : `<li class="pl-empty">${esc(t("Nothing found."))}</li>`;
+  $("palette-input").setAttribute("aria-activedescendant", paletteItems.length ? `pl-${paletteIndex}` : "");
+  $(`pl-${paletteIndex}`)?.scrollIntoView({ block: "nearest" });
+}
+
+function openPalette() {
+  const dialog = $("palette");
+  if (dialog.open) return;
+  $("palette-input").value = "";
+  paletteIndex = 0;
+  renderPalette();
+  dialog.showModal();
+  $("palette-input").focus();
+}
+
+function runPalette(i) {
+  const entry = paletteItems[i];
+  if (!entry) return;
+  $("palette").close();
+  entry.run();
+}
+
+$("palette-open").addEventListener("click", openPalette);
+$("palette-input").addEventListener("input", () => { paletteIndex = 0; renderPalette(); });
+$("palette-input").addEventListener("keydown", (e) => {
+  if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+    e.preventDefault();
+    const n = paletteItems.length;
+    if (n) { paletteIndex = (paletteIndex + (e.key === "ArrowDown" ? 1 : -1) + n) % n; renderPalette(); }
+  } else if (e.key === "Enter") {
+    e.preventDefault();
+    runPalette(paletteIndex);
+  }
+});
+$("palette-list").addEventListener("click", (e) => {
+  const li = e.target.closest("[data-index]");
+  if (li) runPalette(Number(li.dataset.index));
+});
+// A click on the backdrop (outside the box) closes it.
+$("palette").addEventListener("click", (e) => { if (e.target === $("palette")) $("palette").close(); });
+document.addEventListener("keydown", (e) => {
+  if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === "k") {
+    e.preventDefault();
+    if ($("palette").open) $("palette").close(); else openPalette();
+  }
+});
