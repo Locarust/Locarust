@@ -32,7 +32,7 @@ Paket **nginx**, **PHP** ve **MySQL 8.4** ile gelir. Apache, diğer PHP sürüml
 - **SQL içe aktarma:** projenin veritabanı satırı .sql, .sql.gz ya da .zip dışa aktarımını (phpMyAdmin, cPanel) alır ve içe aktarır; önce mevcut veritabanını yedekler.
 - **Git deposundan yeni proje:** depo adresini yapıştırın; Git for Windows ile klonlanır, Composer paketleri kurulur ve Laravel `.env` dosyası anahtarını, veritabanını ve migration'larını alır.
 - **İnternette paylaşım:** dünya düğmesi projeye Cloudflare hızlı tüneliyle (hesap gerekmez) geçici bir `https://….trycloudflare.com` adresi verir; müşteriye göstermek ya da telefonda denemek için. Durdurduğunuzda ya da servisler kapandığında kapanır.
-- **Geliştirme sunucusuna proxy:** projenin adresi PHP yerine yerel bir porta (Vite, Node, Next.js...) gidebilir; WebSocket geçtiği için anlık yenileme çalışır. `localhost:5173` yerine `uygulamam.test`.
+- **Geliştirme sunucusuna proxy:** projenin adresi PHP yerine yerel bir porta (Vite, Node, Next.js...) gidebilir; WebSocket geçtiği için anlık yenileme çalışır. `localhost:5173` yerine `uygulamam.test`. Oynat butonu geliştirme sunucusunu (`npm run dev`) sizin için başlatır, yazdığı portu ayarlar ve servislerle birlikte durdurur.
 - **Çökmeye dayanıklı:**
   - Çöken servis otomatik yeniden başlatılır.
   - MySQL hiçbir zaman öldürülerek kapatılmaz (tablo bozulmasının bir numaralı nedeni).

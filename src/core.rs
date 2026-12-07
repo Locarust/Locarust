@@ -264,6 +264,8 @@ pub struct Settings {
     pub ssl_projects: BTreeSet<String>,
     /// Projects whose address goes to a local dev server (Vite, Node...) instead of PHP: project -> port.
     pub proxy: BTreeMap<String, u16>,
+    /// The command that starts a project's dev server, when it is not the package.json default.
+    pub dev: BTreeMap<String, String>,
     /// The last version whose release notes were shown ("" = a version before 0.8.0).
     pub notes_seen: String,
     /// Saved version sets: profile -> (service -> version, "web" -> server).
@@ -400,6 +402,15 @@ impl Settings {
                     .collect()
             })
             .unwrap_or_default();
+        s.dev = json["projects"]
+            .as_object()
+            .map(|o| {
+                o.iter()
+                    .filter_map(|(k, v)| Some((k.clone(), v["dev"].as_str()?.to_string())))
+                    .filter(|(k, c)| valid_name(k) && crate::devserver::valid_command(c))
+                    .collect()
+            })
+            .unwrap_or_default();
         s.profiles = serde_json::from_value(json["profiles"].clone()).unwrap_or_default();
         s.conf = serde_json::from_value(json["conf"].clone()).unwrap_or_default();
         s.tld = json["tld"].as_str().filter(|t| TLDS.contains(t)).unwrap_or(TLDS[0]).to_string();
@@ -437,6 +448,9 @@ impl Settings {
         }
         for (k, port) in &self.proxy {
             projects.entry(k.clone()).or_insert_with(|| serde_json::json!({}))["proxy"] = (*port).into();
+        }
+        for (k, command) in &self.dev {
+            projects.entry(k.clone()).or_insert_with(|| serde_json::json!({}))["dev"] = command.clone().into();
         }
         map.insert("projects".into(), projects.into());
         map.insert("profiles".into(), serde_json::to_value(&self.profiles).unwrap_or_default());

@@ -8,6 +8,7 @@ mod cache;
 mod catalog;
 mod dbadmin;
 mod deploy;
+mod devserver;
 mod core;
 mod import;
 mod mysql;
@@ -42,6 +43,8 @@ struct Inner {
     update: Option<update::Release>,
     /// Projects shared through a Cloudflare tunnel; stopped with the services.
     shares: HashMap<String, share::Share>,
+    /// Dev servers Locarust started (npm run dev…); stopped with the services.
+    devs: HashMap<String, devserver::DevServer>,
 }
 
 struct AppState {
@@ -194,9 +197,11 @@ async fn start(app: AppHandle) -> Res<()> {
 #[tauri::command]
 async fn stop(app: AppHandle) -> Res<()> {
     let shares = std::mem::take(&mut app.state::<AppState>().lock().shares);
+    let devs = std::mem::take(&mut app.state::<AppState>().lock().devs);
     let stack = app.state::<AppState>().lock().stack.take();
     blocking(&app, move |_| {
         drop(shares);
+        drop(devs);
         drop(stack);
         Ok(())
     })
@@ -244,9 +249,12 @@ async fn overview(app: AppHandle) -> Res<Value> {
         let (s, update, shared) = {
             let mut inner = state.lock();
             inner.shares.retain(|_, share| share.alive());
+            inner.devs.retain(|_, dev| dev.alive());
             let shared: HashMap<String, String> = inner.shares.iter().map(|(k, v)| (k.clone(), v.url.clone())).collect();
-            (inner.settings.clone(), inner.update.clone(), shared)
+            let running: Vec<String> = inner.devs.keys().cloned().collect();
+            (inner.settings.clone(), inner.update.clone(), (shared, running))
         };
+        let (shared, running) = shared;
         let names = projects(home);
         let tagged = tagged_hosts();
         let list: Vec<Value> = names
@@ -258,6 +266,8 @@ async fn overview(app: AppHandle) -> Res<Value> {
                     "url": s.url(name),
                     "stack": match detect_stack(&dir) { "Static" => t!("Static"), s => s.to_string() },
                     "proxy": s.proxy.get(name),
+                    "dev": running.contains(name),
+                    "devCommand": s.dev.get(name).cloned().or_else(|| devserver::default_command(&dir)),
                     "php": short_version(s.php_for(name)),
                     "phpFolder": s.php_for(name),
                     "size": dir_size(&dir),
@@ -1503,6 +1513,9 @@ async fn delete_project(app: AppHandle, name: String, with_db: bool) -> Res<Stri
         if !valid_name(&name) || !dir.is_dir() {
             return Err(t!("Project {name} was not found.", name = name));
         }
+        // A running dev server keeps files open in the folder.
+        let dev = state.lock().devs.remove(&name);
+        drop(dev);
         let db = state.db();
         let backup = backup::backup_project(&state.home, &name, db.as_ref())?;
         std::fs::remove_dir_all(&dir).map_err(|e| t!("Could not delete {path}: {error}", path = dir.display(), error = e))?;
@@ -1520,7 +1533,7 @@ async fn delete_project(app: AppHandle, name: String, with_db: bool) -> Res<Stri
         let _ = (std::fs::remove_file(crt), std::fs::remove_file(key));
         {
             let mut inner = state.lock();
-            if inner.settings.project_php.remove(&name).is_some() | inner.settings.ssl_projects.remove(&name) | inner.settings.proxy.remove(&name).is_some() {
+            if inner.settings.project_php.remove(&name).is_some() | inner.settings.ssl_projects.remove(&name) | inner.settings.proxy.remove(&name).is_some() | inner.settings.dev.remove(&name).is_some() {
                 inner.settings.save(&state.home)?;
             }
         }
@@ -1596,6 +1609,73 @@ async fn unshare_project(app: AppHandle, name: String) -> Res<()> {
     let share = app.state::<AppState>().lock().shares.remove(&name);
     blocking(&app, move |_| {
         drop(share);
+        Ok(())
+    })
+    .await?;
+    changed(&app);
+    Ok(())
+}
+
+/// Starts the project's dev server and points its address at the port it prints.
+/// `command` is remembered when it differs from the package.json default.
+#[tauri::command]
+async fn start_dev(app: AppHandle, name: String, command: String) -> Res<String> {
+    if !valid_name(&name) {
+        return Err(t!("Invalid project name."));
+    }
+    let command = command.trim().to_string();
+    let n = name.clone();
+    let port = blocking(&app, move |state| {
+        let dir = state.home.join("www").join(&n);
+        let old = {
+            let mut inner = state.lock();
+            inner.devs.retain(|_, dev| dev.alive());
+            inner.devs.remove(&n)
+        };
+        drop(old);
+        let mut s = state.lock().settings.clone();
+        let default = devserver::default_command(&dir);
+        if command.is_empty() || Some(&command) == default.as_ref() {
+            s.dev.remove(&n);
+        } else {
+            s.dev.insert(n.clone(), command.clone());
+        }
+        let command = if command.is_empty() { default.unwrap_or_default() } else { command };
+        let configured = s.proxy.get(&n).copied();
+        let server = devserver::start(&state.home, &s, &n, &command, configured)?;
+        let port = server.port;
+        if let Some(p) = port.filter(|p| Some(*p) != configured && *p != s.port && *p != s.https_port) {
+            s.proxy.insert(n.clone(), p);
+        }
+        let proxy_changed = s.proxy != state.lock().settings.proxy;
+        s.save(&state.home)?;
+        {
+            let mut inner = state.lock();
+            if let Some(stack) = inner.stack.as_mut() {
+                stack.set_proxy(&s.proxy);
+            }
+            inner.settings = s;
+            inner.devs.insert(n.clone(), server);
+        }
+        if proxy_changed {
+            reload_web(state)?;
+        }
+        Ok(port)
+    })
+    .await?;
+    changed(&app);
+    let host = format!("{name}.{}", tld());
+    Ok(match port {
+        Some(port) => t!("The dev server is running on port {port}; {host} goes to it.", port = port, host = host),
+        None => t!("The dev server started but did not print its port (logs\\dev-{name}.log); enter it under Proxy.", name = name),
+    })
+}
+
+#[tauri::command]
+async fn stop_dev(app: AppHandle, name: String) -> Res<()> {
+    let dev = app.state::<AppState>().lock().devs.remove(&name);
+    blocking(&app, move |_| {
+        drop(dev);
         Ok(())
     })
     .await?;
@@ -1805,6 +1885,8 @@ fn quit(app: &AppHandle) {
     std::thread::spawn(move || {
         let shares = std::mem::take(&mut app.state::<AppState>().lock().shares);
         drop(shares);
+        let devs = std::mem::take(&mut app.state::<AppState>().lock().devs);
+        drop(devs);
         let stack = app.state::<AppState>().lock().stack.take();
         drop(stack);
         app.exit(0);
@@ -1963,7 +2045,7 @@ fn main() {
     builder
         .manage(AppState {
             home,
-            inner: Mutex::new(Inner { settings, stack: None, starting: false, update: None, shares: HashMap::new() }),
+            inner: Mutex::new(Inner { settings, stack: None, starting: false, update: None, shares: HashMap::new(), devs: HashMap::new() }),
             busy: AtomicBool::new(false),
         })
         .invoke_handler(tauri::generate_handler![
@@ -1975,7 +2057,7 @@ fn main() {
             languages, translations, set_language, conf, set_conf, delete_project, clear_cache, apps, new_password, install_app, save_credentials,
             port_doctor, logs, log_tail, save_cron,
             deploy_info, deploy_save, deploy_forget, deploy_status, deploy_publish, deploy_download, deploy_clone, open_db,
-            set_dbadmin, set_db_password, import_sources, import_scan, import_run, pick_folder, import_sql, share_project, unshare_project, whats_new, notes_seen
+            set_dbadmin, set_db_password, import_sources, import_scan, import_run, pick_folder, import_sql, share_project, unshare_project, start_dev, stop_dev, whats_new, notes_seen
         ])
         .on_window_event(|window, event| {
             // The close button hides to the tray; quitting is in the tray menu.
