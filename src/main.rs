@@ -12,6 +12,7 @@ mod devserver;
 mod core;
 mod import;
 mod mysql;
+mod projectcmd;
 mod quickapp;
 mod services;
 mod share;
@@ -608,6 +609,23 @@ fn open_tool(state: tauri::State<'_, AppState>, tool: String, name: Option<Strin
     }
     let settings = state.lock().settings.clone();
     services::open_tool(&state.home, &settings, &tool, name.as_deref())
+}
+
+/// Ready commands for a project: npm and Composer scripts, Artisan, Symfony console.
+#[tauri::command]
+fn project_commands(state: tauri::State<'_, AppState>, name: String) -> Res<Value> {
+    if !valid_name(&name) {
+        return Err(t!("Invalid project name."));
+    }
+    let list = projectcmd::list(&state.home.join("www").join(&name));
+    Ok(list.into_iter().map(|(group, command)| json!({ "group": group, "command": command })).collect())
+}
+
+/// Runs a command in a console window in the project folder.
+#[tauri::command]
+fn run_project_command(state: tauri::State<'_, AppState>, name: String, command: String) -> Res<()> {
+    let settings = state.lock().settings.clone();
+    projectcmd::run(&state.home, &settings, &name, &command)
 }
 
 // ---------- publishing over FTP / FTPS / SFTP ----------
@@ -2057,7 +2075,7 @@ fn main() {
             languages, translations, set_language, conf, set_conf, delete_project, clear_cache, apps, new_password, install_app, save_credentials,
             port_doctor, logs, log_tail, save_cron,
             deploy_info, deploy_save, deploy_forget, deploy_status, deploy_publish, deploy_download, deploy_clone, open_db,
-            set_dbadmin, set_db_password, import_sources, import_scan, import_run, pick_folder, import_sql, share_project, unshare_project, start_dev, stop_dev, whats_new, notes_seen
+            set_dbadmin, set_db_password, import_sources, import_scan, import_run, pick_folder, import_sql, share_project, unshare_project, start_dev, stop_dev, project_commands, run_project_command, whats_new, notes_seen
         ])
         .on_window_event(|window, event| {
             // The close button hides to the tray; quitting is in the tray menu.
