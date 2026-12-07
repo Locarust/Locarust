@@ -173,7 +173,14 @@ input, select { user-select: text; }
 main { overflow: auto; min-height: 0; }
 .view { padding: 18px 16px 20px; }
 .overview { display: grid; grid-template-columns: minmax(196px, 250px) 1fr; gap: 20px; align-items: start; }
-@media (max-width: 560px) { .overview { grid-template-columns: 1fr; } }
+.col-projects { min-width: 0; }
+/* Narrower than the services column + the project table: the services go on top, side by side. */
+@media (max-width: 1000px) {
+  .overview { grid-template-columns: 1fr; gap: 18px; }
+  .col-services .plates { grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); }
+  .col-services .facts { grid-template-columns: repeat(4, 1fr); }
+}
+@media (max-width: 560px) { .col-services .facts { grid-template-columns: 1fr 1fr; } }
 h2 { font-size: 13px; font-weight: 650; color: var(--text); margin: 0 0 10px; }
 .col-services h2 + .plates + h2 { margin-top: 22px; }
 /* Left and right column headings sit on one line (the right one has a button beside it). */
@@ -311,7 +318,6 @@ select option { background: var(--input); }
 /* In a narrow window the PHP column hides so the project name fits. */
 @media (max-width: 720px) {
   .projects th:nth-child(3), .projects td:nth-child(3) { display: none; }
-  .overview { grid-template-columns: 178px 1fr; gap: 16px; }
   .projects th, .projects td { padding-left: 8px; padding-right: 8px; }
   .icon-btn { width: 26px; }
 }
