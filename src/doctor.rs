@@ -84,6 +84,58 @@ fn local_host(host: &str) -> bool {
     matches!(host, "127.0.0.1" | "localhost" | "::1" | "")
 }
 
+/// The MySQL database the project's .env (DB_CONNECTION mysql/mariadb) or wp-config.php names:
+/// (database, host, port).
+pub fn configured_db(dir: &Path) -> Option<(String, String, Option<String>)> {
+    if let Ok(text) = fs::read_to_string(dir.join(".env")) {
+        let conn = env_value(&text, "DB_CONNECTION").unwrap_or_default();
+        if !matches!(conn.as_str(), "mysql" | "mariadb") {
+            return None;
+        }
+        let database = env_value(&text, "DB_DATABASE")?;
+        return Some((database, env_value(&text, "DB_HOST").unwrap_or_default(), env_value(&text, "DB_PORT")));
+    }
+    let text = fs::read_to_string(dir.join("wp-config.php")).ok()?;
+    let database = wp_define(&text, "DB_NAME")?;
+    let host = wp_define(&text, "DB_HOST").unwrap_or_default();
+    Some(match host.split_once(':') {
+        Some((h, p)) => (database, h.to_string(), Some(p.to_string())),
+        None => (database, host, None),
+    })
+}
+
+/// Tables of the project's local database (empty when there is none or the server is off).
+pub fn local_tables(dir: &Path, db: Option<&Db>) -> Vec<String> {
+    let (Some(db), Some((database, host, _))) = (db, configured_db(dir)) else { return Vec::new() };
+    if !local_host(&host) || !safe_db(&database) {
+        return Vec::new();
+    }
+    db.query(&format!("SHOW TABLES FROM `{database}`"))
+        .map(|out| out.lines().map(str::trim).filter(|t| !t.is_empty()).map(String::from).collect())
+        .unwrap_or_default()
+}
+
+/// Linux check: references whose letter case differs from the disk or the database.
+pub fn linux_check(home: &Path, name: &str, db: Option<&Db>) -> Result<Vec<Value>, String> {
+    let dir = home.join("www").join(name);
+    if !valid_name(name) || !dir.is_dir() {
+        return Err(t!("Unknown project."));
+    }
+    let tables = local_tables(&dir, db);
+    let found = crate::casecheck::scan(&dir, &docroot(&dir), &tables);
+    Ok(found
+        .into_iter()
+        .map(|f| {
+            let text = if f.table {
+                t!("{file}: table \"{reference}\" is \"{actual}\" in the database; on Linux table names are case-sensitive.", file = f.file, reference = f.reference, actual = f.actual)
+            } else {
+                t!("{file}: \"{reference}\" is \"{actual}\" on disk; a Linux server would not find it.", file = f.file, reference = f.reference, actual = f.actual)
+            };
+            json!({ "text": text })
+        })
+        .collect())
+}
+
 /// What the doctor knows about the running state.
 pub struct Context<'a> {
     pub db: Option<&'a Db>,
@@ -155,24 +207,7 @@ pub fn check(home: &Path, settings: &Settings, name: &str, ctx: &Context) -> Vec
             _ => {}
         }
     }
-    let mut db_wanted: Option<(String, String, Option<String>)> = None; // (database, host, port)
-    if let Some(text) = &env {
-        let conn = env_value(text, "DB_CONNECTION").unwrap_or_default();
-        if matches!(conn.as_str(), "mysql" | "mariadb") {
-            if let Some(database) = env_value(text, "DB_DATABASE") {
-                db_wanted = Some((database, env_value(text, "DB_HOST").unwrap_or_default(), env_value(text, "DB_PORT")));
-            }
-        }
-    } else if let Ok(text) = fs::read_to_string(dir.join("wp-config.php")) {
-        if let Some(database) = wp_define(&text, "DB_NAME") {
-            let host = wp_define(&text, "DB_HOST").unwrap_or_default();
-            let (host, port) = match host.split_once(':') {
-                Some((h, p)) => (h.to_string(), Some(p.to_string())),
-                None => (host, None),
-            };
-            db_wanted = Some((database, host, port));
-        }
-    }
+    let db_wanted = configured_db(&dir);
     if let Some((database, _, port)) = db_wanted.filter(|(_, host, _)| local_host(host)) {
         let wrong_port = port.as_deref().is_some_and(|p| p != settings.db_port.to_string());
         if wrong_port && env.is_some() {

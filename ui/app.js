@@ -256,13 +256,26 @@ async function renderDoctor(line, name) {
   const title = `<span class="panel-title">${esc(t("Check"))}</span>`;
   let list;
   try { list = await invoke("project_doctor", { name }); } catch (e) { line.innerHTML = `${title}<span class="hint">${esc(String(e))}</span>`; return; }
-  const again = `<button class="btn btn-quiet btn-small" type="button" data-doctor-again="${esc(name)}">${esc(t("Check again"))}</button>`;
+  const again = `<span class="doctor-more"><button class="btn btn-quiet btn-small" type="button" data-doctor-again="${esc(name)}">${esc(t("Check again"))}</button>
+    <button class="btn btn-quiet btn-small" type="button" data-linux-check="${esc(name)}" title="${esc(t("File names and table names whose letter case differs: works on Windows, breaks on a Linux server"))}">${esc(t("Linux check"))}</button></span>`;
   if (!list.length) {
     line.innerHTML = `${title}<span class="doctor-ok">${esc(t("No problems found."))}</span>${again}`;
     return;
   }
   line.innerHTML = `${title}<ul class="doctor-list">${list.map((p) => `<li><span>${esc(p.text)}</span>${p.label
     ? `<button class="btn btn-small" type="button" data-doctor-fix="${esc(name)}"${p.action ? ` data-fix-action="${esc(p.action)}"` : ""}${p.command ? ` data-fix-command="${esc(p.command)}"` : ""}>${esc(p.label)}</button>` : ""}</li>`).join("")}</ul>${again}`;
+}
+
+/** Linux check: letter-case differences, listed under the doctor's line. */
+async function linuxCheck(el, name) {
+  const line = el.closest("[data-doctor-line]");
+  const list = await run(el, "linux_check", { name }, t("Checking file and table names…"));
+  line.querySelector(".linux-list")?.remove();
+  const items = list.length
+    ? list.map((p) => `<li><span>${esc(p.text)}</span></li>`).join("")
+    : `<li class="ok"><span>${esc(t("No letter-case differences: file and table names match as written."))}</span></li>`;
+  line.insertAdjacentHTML("beforeend", `<ul class="doctor-list linux-list">${items}</ul>`);
+  say(list.length ? t("{count} letter-case differences found.", { count: list.length }) : t("No letter-case differences."), list.length ? "error" : "ok");
 }
 
 async function doctorFix(el, name) {
@@ -491,6 +504,7 @@ document.addEventListener("click", async (event) => {
     else if (d.devLog) await openLog(`dev-${d.devLog}.log`);
     else if (d.doctorFix) await doctorFix(el, d.doctorFix);
     else if (d.doctorAgain) await renderDoctor(el.closest("[data-doctor-line]"), d.doctorAgain);
+    else if (d.linuxCheck) await linuxCheck(el, d.linuxCheck);
     else if (d.unshare) { await run(el, "unshare_project", { name: d.unshare }); say(t("Sharing stopped."), "ok"); }
     else if (d.dbImport) {
       if (await run(el, "import_sql", { name: d.dbImport })) renderProjectDb(el.closest("[data-db-line]"), d.dbImport);

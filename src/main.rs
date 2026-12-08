@@ -5,6 +5,7 @@ mod i18n;
 mod apps;
 mod backup;
 mod cache;
+mod casecheck;
 mod catalog;
 mod dbadmin;
 mod deploy;
@@ -637,6 +638,16 @@ async fn project_doctor(app: AppHandle, name: String) -> Res<Value> {
             dev_command: settings.dev.get(&name).cloned().or_else(|| devserver::default_command(&dir)),
         };
         Ok(Value::Array(doctor::check(&state.home, &settings, &name, &ctx)))
+    })
+    .await
+}
+
+/// Letter-case differences a Linux server would trip over (files and table names).
+#[tauri::command]
+async fn linux_check(app: AppHandle, name: String) -> Res<Value> {
+    blocking(&app, move |state| {
+        let db = state.db();
+        Ok(Value::Array(doctor::linux_check(&state.home, &name, db.as_ref())?))
     })
     .await
 }
@@ -2129,7 +2140,7 @@ fn main() {
             languages, translations, set_language, conf, set_conf, delete_project, clear_cache, apps, new_password, install_app, save_credentials,
             port_doctor, logs, log_tail, save_cron,
             deploy_info, deploy_save, deploy_forget, deploy_status, deploy_publish, deploy_download, deploy_clone, open_db,
-            set_dbadmin, set_db_password, import_sources, import_scan, import_run, pick_folder, import_sql, share_project, unshare_project, start_dev, stop_dev, project_commands, run_project_command, project_doctor, doctor_fix, whats_new, notes_seen
+            set_dbadmin, set_db_password, import_sources, import_scan, import_run, pick_folder, import_sql, share_project, unshare_project, start_dev, stop_dev, project_commands, run_project_command, project_doctor, doctor_fix, linux_check, whats_new, notes_seen
         ])
         .on_window_event(|window, event| {
             // The close button hides to the tray; quitting is in the tray menu.
