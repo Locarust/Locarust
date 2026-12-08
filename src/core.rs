@@ -266,6 +266,9 @@ pub struct Settings {
     pub proxy: BTreeMap<String, u16>,
     /// The command that starts a project's dev server, when it is not the package.json default.
     pub dev: BTreeMap<String, String>,
+    /// Server profile: php.ini values (and `extensions`) of the live server, per project. Such a
+    /// project runs in its own PHP pool with these values on top.
+    pub server: BTreeMap<String, BTreeMap<String, String>>,
     /// The last version whose release notes were shown ("" = a version before 0.8.0).
     pub notes_seen: String,
     /// Saved version sets: profile -> (service -> version, "web" -> server).
@@ -411,6 +414,18 @@ impl Settings {
                     .collect()
             })
             .unwrap_or_default();
+        s.server = json["projects"]
+            .as_object()
+            .map(|o| {
+                o.iter()
+                    .filter_map(|(k, v)| {
+                        let values: BTreeMap<String, String> = serde_json::from_value(v["server"].clone()).ok()?;
+                        let values: BTreeMap<String, String> = values.into_iter().filter(|(key, value)| valid_ini_pair(key, value)).collect();
+                        (valid_name(k) && !values.is_empty()).then(|| (k.clone(), values))
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
         s.profiles = serde_json::from_value(json["profiles"].clone()).unwrap_or_default();
         s.conf = serde_json::from_value(json["conf"].clone()).unwrap_or_default();
         s.tld = json["tld"].as_str().filter(|t| TLDS.contains(t)).unwrap_or(TLDS[0]).to_string();
@@ -451,6 +466,9 @@ impl Settings {
         }
         for (k, command) in &self.dev {
             projects.entry(k.clone()).or_insert_with(|| serde_json::json!({}))["dev"] = command.clone().into();
+        }
+        for (k, values) in &self.server {
+            projects.entry(k.clone()).or_insert_with(|| serde_json::json!({}))["server"] = serde_json::to_value(values).unwrap_or_default();
         }
         map.insert("projects".into(), projects.into());
         map.insert("profiles".into(), serde_json::to_value(&self.profiles).unwrap_or_default());
@@ -495,16 +513,25 @@ impl Settings {
     }
 
     /// PHP versions to run: the default first, then installed versions chosen by projects.
+    /// PHP pools: the default version first, then each other version in use, then one per
+    /// project with a server profile ("<version>@<project>", see `pool_version`).
     pub fn php_pools(&self, home: &Path) -> Vec<String> {
         let installed = versions(home, "php");
         let mut pools = vec![self.php.clone()];
         for name in projects(home) {
             let v = self.php_for(&name);
-            if installed.iter().any(|i| i == v) && !pools.iter().any(|p| p == v) {
-                pools.push(v.to_string());
+            let id = self.pool_id(&name);
+            if installed.iter().any(|i| i == v) && !pools.contains(&id) {
+                pools.push(id);
             }
         }
         pools
+    }
+
+    /// The pool a project runs in: its PHP version, or its own when it has a server profile.
+    pub fn pool_id(&self, project: &str) -> String {
+        let v = self.php_for(project);
+        if self.server.contains_key(project) { format!("{v}@{project}") } else { v.to_string() }
     }
 
     /// Is this project served over HTTPS (everything, or just this one)?
@@ -565,7 +592,8 @@ impl Settings {
 
     /// The project's PHP pool (nginx upstream / Apache balancer number).
     pub fn pool_of(&self, home: &Path, project: &str) -> usize {
-        self.php_pools(home).iter().position(|v| v == self.php_for(project)).unwrap_or(0)
+        let id = self.pool_id(project);
+        self.php_pools(home).iter().position(|v| *v == id).unwrap_or(0)
     }
 }
 
@@ -1038,6 +1066,18 @@ http {{
 }
 
 /// Extensions available in this PHP version and whether they are on (default list + user choice).
+/// An extension name as get_loaded_extensions() or php.ini writes it -> the DLL name
+/// ("Zend OPcache" -> opcache, "pdo_mysql" -> pdo_mysql, "php_gd.dll" -> gd).
+pub fn normalize_ext(name: &str) -> String {
+    let n = name.trim().to_ascii_lowercase();
+    let n = n.trim_start_matches("php_").trim_end_matches(".dll");
+    match n {
+        "zend opcache" => "opcache".into(),
+        "gd2" => "gd".into(),
+        other => other.to_string(),
+    }
+}
+
 pub fn php_extensions(php_dir: &Path, settings: &Settings) -> Vec<(String, bool)> {
     let mut found: Vec<String> = fs::read_dir(php_dir.join("ext"))
         .into_iter()
@@ -1061,7 +1101,72 @@ pub fn php_extensions(php_dir: &Path, settings: &Settings) -> Vec<(String, bool)
 
 /// Regenerated on every start, so paths stay right even if the folder moves.
 /// The user's settings live in etc/php/custom.ini and are appended; in PHP the last value wins.
-pub(crate) fn php_ini(home: &Path, php_dir: &Path, version: &str, settings: &Settings) -> Result<PathBuf, String> {
+/// The PHP version folder of a pool id ("php-8.3…@shop" -> "php-8.3…").
+pub fn pool_version(id: &str) -> &str {
+    id.split('@').next().unwrap_or(id)
+}
+
+/// php.ini keys a server profile may set: Locarust's own paths stay as they are.
+const PROFILE_FIXED: &[&str] = &[
+    "extension_dir", "error_log", "opcache.cache_id", "opcache.file_cache", "opcache.file_cache_fallback", "upload_tmp_dir",
+    "sys_temp_dir", "session.save_path", "extension", "zend_extension", "include_path", "sendmail_path", "doc_root", "user_dir",
+];
+
+/// A `key = value` line for a server profile: a plain ini key (or `extensions`), a one-line value.
+pub fn valid_ini_pair(key: &str, value: &str) -> bool {
+    !key.is_empty()
+        && key.len() <= 64
+        && key.bytes().all(|b| b.is_ascii_alphanumeric() || b"._".contains(&b))
+        && !PROFILE_FIXED.contains(&key.to_ascii_lowercase().as_str())
+        && value.len() <= 2000
+        && !value.contains(['\r', '\n', '\0'])
+}
+
+/// A server profile from `key = value` lines (php.ini style; `;` and `#` start comments).
+pub fn parse_profile(text: &str) -> Result<BTreeMap<String, String>, String> {
+    let mut out = BTreeMap::new();
+    for (i, line) in text.lines().enumerate() {
+        let line = line.trim();
+        if line.is_empty() || line.starts_with(';') || line.starts_with('#') || line.starts_with('[') {
+            continue;
+        }
+        let Some((key, value)) = line.split_once('=') else {
+            return Err(t!("Line {line}: write it as key = value.", line = i + 1));
+        };
+        let key = key.trim().to_ascii_lowercase();
+        let value = value.trim().trim_matches('"').to_string();
+        if !valid_ini_pair(&key, &value) {
+            return Err(t!("Line {line}: {key} cannot be set here.", line = i + 1, key = key));
+        }
+        out.insert(key, value);
+    }
+    Ok(out)
+}
+
+/// The ini value as PHP reads it: quoted unless it is a plain word or number.
+fn ini_value(value: &str) -> String {
+    let plain = !value.is_empty() && value.bytes().all(|b| b.is_ascii_alphanumeric() || b"._-+".contains(&b));
+    if plain { value.to_string() } else { format!("\"{}\"", value.replace('"', "")) }
+}
+
+/// `pool`: a PHP version folder, or "<version>@<project>" for a project with a server profile.
+pub(crate) fn php_ini(home: &Path, php_dir: &Path, pool: &str, settings: &Settings) -> Result<PathBuf, String> {
+    let version = pool_version(pool);
+    let profile = pool.split_once('@').and_then(|(_, project)| settings.server.get(project));
+    // A profile's `extensions` list replaces the extension choices for this pool.
+    let profiled;
+    let settings = match profile.and_then(|p| p.get("extensions")) {
+        Some(list) => {
+            let wanted: Vec<String> = list.split([',', ' ']).map(|e| normalize_ext(e)).filter(|e| !e.is_empty()).collect();
+            let mut s = settings.clone();
+            for (name, _) in php_extensions(php_dir, settings) {
+                s.php_ext.insert(name.clone(), wanted.contains(&name));
+            }
+            profiled = s;
+            &profiled
+        }
+        None => settings,
+    };
     let custom_path = home.join("etc/php/custom.ini");
     if !custom_path.exists() {
         write(
@@ -1114,7 +1219,13 @@ session.save_path = "{temp}"
     ini.push_str(&crate::services::php_mail_ini(settings));
     ini.push_str("\n; --- etc/php/custom.ini ---\n");
     ini.push_str(&custom);
-    let path = home.join("etc/php").join(format!("{version}.ini"));
+    if let Some(profile) = profile {
+        ini.push_str("\n; --- server profile (project settings) ---\n");
+        for (key, value) in profile.iter().filter(|(k, v)| *k != "extensions" && *k != "php" && valid_ini_pair(k, v)) {
+            ini.push_str(&format!("{key} = {}\n", ini_value(value)));
+        }
+    }
+    let path = home.join("etc/php").join(format!("{pool}.ini"));
     write(&path, &ini)?;
     Ok(path)
 }
@@ -1347,6 +1458,15 @@ impl Stack {
         stop_leftovers(home, settings);
         let with_db = !settings.mysql.is_empty();
         let pools = settings.php_pools(home);
+        // Pool files of profiles that were removed or moved to another PHP.
+        for entry in fs::read_dir(home.join("etc/php")).into_iter().flatten().flatten() {
+            let file = entry.file_name().to_string_lossy().to_string();
+            if let Some(id) = file.strip_suffix(".ini").filter(|id| id.contains('@')) {
+                if !pools.iter().any(|p| p == id) {
+                    let _ = fs::remove_file(entry.path());
+                }
+            }
+        }
         let mut ports: Vec<u16> = std::iter::once(settings.port).chain((0..pools.len()).flat_map(|i| pool_ports(settings.php_port, i))).collect();
         if with_db {
             ports.push(settings.db_port);
@@ -1364,9 +1484,9 @@ impl Stack {
         }
         write_web_conf(home, settings)?;
         let mut php_inis = Vec::new();
-        for version in &pools {
-            let dir = home.join("bin/php").join(version);
-            let ini = php_ini(home, &dir, version, settings)?;
+        for pool in &pools {
+            let dir = home.join("bin/php").join(pool_version(pool));
+            let ini = php_ini(home, &dir, pool, settings)?;
             php_inis.push((dir, ini));
         }
         let _ = crate::services::write_shims(home, settings);
@@ -1595,6 +1715,40 @@ mod tests {
         for bad in ["", "-a", "a-", "A", "a b", "a.b", "..", "a\nb", "ş", "a';b"] {
             assert!(!valid_name(bad), "{bad:?}");
         }
+    }
+
+    #[test]
+    fn server_profile_lines() {
+        let p = parse_profile(
+            "; live server\nmemory_limit = 128M\nDisable_Functions = \"exec,shell_exec\"\n\nextensions = curl, gd, intl\n",
+        )
+        .unwrap();
+        assert_eq!(p.get("memory_limit").map(String::as_str), Some("128M"));
+        assert_eq!(p.get("disable_functions").map(String::as_str), Some("exec,shell_exec"));
+        assert_eq!(p.get("extensions").map(String::as_str), Some("curl, gd, intl"));
+        assert!(parse_profile("extension_dir = C:/x").is_err());
+        assert!(parse_profile("memory_limit 128M").is_err());
+        assert_eq!(ini_value("128M"), "128M");
+        assert_eq!(ini_value("exec,shell_exec"), "\"exec,shell_exec\"");
+        assert_eq!(normalize_ext("Zend OPcache"), "opcache");
+        assert_eq!(normalize_ext("php_pdo_mysql.dll"), "pdo_mysql");
+    }
+
+    #[test]
+    fn a_server_profile_gets_its_own_pool() {
+        let dir = std::env::temp_dir().join(format!("locarust-profile-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let mut s = Settings::load(&dir);
+        s.php = "php-8.3".into();
+        s.server.insert("shop".into(), BTreeMap::from([("memory_limit".into(), "128M".into())]));
+        s.save(&dir).unwrap();
+        let mut back = Settings::load(&dir);
+        fs::remove_dir_all(&dir).unwrap();
+        back.php = "php-8.3".into(); // not installed here, so loading drops it
+        assert_eq!(back.server.get("shop").and_then(|p| p.get("memory_limit")).map(String::as_str), Some("128M"));
+        assert_eq!(back.pool_id("shop"), "php-8.3@shop");
+        assert_eq!(back.pool_id("blog"), "php-8.3");
+        assert_eq!(pool_version("php-8.3@shop"), "php-8.3");
     }
 
     #[test]
