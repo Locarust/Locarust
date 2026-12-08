@@ -81,6 +81,7 @@ The **tray icon** has a short menu: status, open the window, start/stop/restart,
 | Show a project on the internet (temporary https address) | Overview → globe button on the project row | Cloudflare quick tunnel; `logs\share-<project>.log` |
 | Send a project's address to a dev server (Vite, Node…) | Overview → project settings → Proxy | `locarust.json` → `projects.<name>.proxy` |
 | Find and fix what keeps a project from working | Overview → project settings → Check (runs when the panel opens) | Nothing stored; fixes edit hosts, `.env` (`DB_*` only), the project's PHP choice or create the database |
+| Run a project with the live server's PHP settings | Overview → project settings → Server profile | `locarust.json` → `projects.<name>.server`; the project gets its own PHP pool and `etc\php\<version>@<project>.ini` (generated: the profile goes after `custom.ini`). *Read from the server…* writes `packages\lr-probe.php` |
 | Make a zip to upload to hosting by hand | Overview → project settings → Hosting package | `packages\<project>_<time>_hosting.zip`; the database goes through a temporary `lrpkg_*` copy that is dropped |
 | Find letter-case problems before moving to Linux | Overview → project settings → Check → Linux check | Nothing stored; scans the project's own code (not vendor, node_modules, wp-admin, wp-includes), up to 4000 files |
 | Run a project command (npm / Composer script, Artisan…) | Overview → project settings → Commands | Nothing stored; the command opens in a console window (`cmd /K`) in the project folder |

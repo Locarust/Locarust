@@ -203,6 +203,11 @@ function toggleProjectSettings(button, name) {
         ? `<button class="btn btn-primary" type="button" data-deploy="${esc(name)}">${icon("upload")}<span>${esc(t("Changes and publish"))}</span></button><span class="hint">${esc(p.server)}</span>`
         : `<button class="btn" type="button" data-deploy="${esc(name)}">${icon("upload")}<span>${esc(t("Connect to a server (FTP / SFTP)"))}</span></button><span class="hint">${esc(t("Publish only the files you changed."))}</span>`}
     </div>
+    <form class="panel-line" data-profile-form><span class="panel-title">${esc(t("Server profile"))}</span>
+      <textarea name="profile" rows="4" spellcheck="false" class="profile-input" aria-label="${esc(t("Server profile"))}" placeholder="memory_limit = 128M&#10;upload_max_filesize = 8M&#10;disable_functions = exec,shell_exec&#10;extensions = curl, gd, intl, mbstring, mysqli"></textarea>
+      <span class="profile-actions"><button class="btn" type="submit">${esc(t("Save"))}</button>
+        <button class="btn btn-quiet" type="button" data-action="server-probe" title="${esc(t("Upload lr-probe.php to the live site and open it once: it shows this profile ready to paste here, then deletes itself."))}">${esc(t("Read from the server…"))}</button></span>
+      <span class="hint">${esc(t("The live server's php.ini values, so the project runs here as it does there. extensions = … switches on only those. The project gets its own PHP processes with them."))}</span></form>
     <form class="panel-line" data-package-form><span class="panel-title">${esc(t("Hosting package"))}</span>
       <input name="url" type="url" maxlength="200" placeholder="https://example.com" aria-label="${esc(t("Live address"))}" class="cmd-input" spellcheck="false">
       <button class="btn" type="submit">${icon("archive")}<span>${esc(t("Create"))}</span></button>
@@ -234,6 +239,18 @@ function toggleProjectSettings(button, name) {
   renderProjectCommands(row.nextElementSibling.querySelector("[data-cmd-form]"), name);
   renderDoctor(row.nextElementSibling.querySelector("[data-doctor-line]"), name);
   button.setAttribute("aria-expanded", "true");
+  const profileForm = row.nextElementSibling.querySelector("[data-profile-form]");
+  invoke("server_profile", { name }).then((text) => { profileForm.elements.profile.value = text; }).catch(() => {});
+  profileForm.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    try {
+      const result = await run(event.submitter, "set_server_profile", { name, text: event.target.elements.profile.value });
+      if (result.restart) await run(null, "restart", {}, t("Restarting with the server profile…"));
+      const done = event.target.elements.profile.value.trim() ? t("{name} now runs with its server profile.", { name }) : t("{name} runs with the default PHP settings again.", { name });
+      if (result.missing.length) say(`${done} ${t("Not available in this PHP: {list}.", { list: result.missing.join(", ") })}`, "error");
+      else say(done, "ok");
+    } catch { /* message shown */ }
+  });
   row.nextElementSibling.querySelector("[data-package-form]").addEventListener("submit", async (event) => {
     event.preventDefault();
     const url = event.target.elements.url.value.trim();
@@ -519,6 +536,7 @@ document.addEventListener("click", async (event) => {
     else if (d.doctorFix) await doctorFix(el, d.doctorFix);
     else if (d.doctorAgain) await renderDoctor(el.closest("[data-doctor-line]"), d.doctorAgain);
     else if (d.linuxCheck) await linuxCheck(el, d.linuxCheck);
+    else if (d.action === "server-probe") { await run(el, "save_server_probe", {}); say(t("lr-probe.php is in the opened folder: upload it to the live site, open https://your-site/lr-probe.php once and paste the text into Server profile."), "ok"); }
     else if (d.unshare) { await run(el, "unshare_project", { name: d.unshare }); say(t("Sharing stopped."), "ok"); }
     else if (d.dbImport) {
       if (await run(el, "import_sql", { name: d.dbImport })) renderProjectDb(el.closest("[data-db-line]"), d.dbImport);

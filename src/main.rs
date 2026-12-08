@@ -127,14 +127,21 @@ fn services(state: tauri::State<'_, AppState>) -> Value {
     let paused: Vec<String> = inner.stack.as_ref().map(|st| st.paused().to_vec()).unwrap_or_default();
     drop(inner);
     let ok = |name: &str| health.iter().any(|(n, alive)| *n == name && *alive);
-    let pools = s.php_pools(&state.home).len();
+    let pool_ids = s.php_pools(&state.home);
+    let pools = pool_ids.len();
+    // Projects with a server profile have their own pool, on a version that may already be in use.
+    let php_versions = pool_ids.iter().map(|p| pool_version(p)).collect::<std::collections::BTreeSet<_>>().len();
     let apache = s.web == "apache";
     let (web_name, web_version) = if apache { ("Apache", &s.apache) } else { ("nginx", &s.nginx) };
     let mut items = vec![
         json!({ "name": web_name, "role": t!("Web server"), "version": short_version(web_version), "port": s.port.to_string(), "ok": ok(web_name) }),
         json!({
             "name": "PHP",
-            "role": if pools > 1 { t!("{count} versions × {workers} workers", count = pools, workers = PHP_WORKERS) } else { format!("FastCGI × {PHP_WORKERS}") },
+            "role": match (php_versions, pools) {
+                (1, 1) => format!("FastCGI × {PHP_WORKERS}"),
+                (1, _) => t!("{count} pools × {workers} workers", count = pools, workers = PHP_WORKERS),
+                _ => t!("{count} versions × {workers} workers", count = php_versions, workers = PHP_WORKERS),
+            },
             "version": short_version(&s.php),
             "port": format!("{}–{}", s.php_port, s.php_port + pools as u16 * PHP_WORKERS - 1),
             "ok": ok("PHP"),
@@ -666,6 +673,84 @@ async fn hosting_package(app: AppHandle, name: String, url: String) -> Res<Strin
         package::build(&state.home, &settings, &name, &url, db.as_ref(), &progress).map(|(_, summary)| summary)
     })
     .await
+}
+
+/// A project's server profile as `key = value` lines.
+#[tauri::command]
+fn server_profile(state: tauri::State<'_, AppState>, name: String) -> Res<String> {
+    if !valid_name(&name) {
+        return Err(t!("Invalid project name."));
+    }
+    let s = state.lock().settings.clone();
+    let Some(profile) = s.server.get(&name) else { return Ok(String::new()) };
+    // The PHP version is the project's own choice, shown as the profile's first line.
+    let version = short_version(s.php_for(&name));
+    let minor: Vec<&str> = version.split('.').take(2).collect();
+    let mut text = format!("php = {}\n", minor.join("."));
+    text.extend(profile.iter().map(|(k, v)| format!("{k} = {v}\n")));
+    Ok(text)
+}
+
+/// The installed PHP folder for "8.2" (newest patch), if any.
+fn installed_php(home: &std::path::Path, minor: &str) -> Option<String> {
+    let mut found: Vec<String> = versions(home, "php").into_iter().filter(|f| short_version(f).starts_with(&format!("{minor}."))).collect();
+    found.sort_by_key(|f| short_version(f).split('.').map(|p| p.parse::<u32>().unwrap_or(0)).collect::<Vec<_>>());
+    found.pop()
+}
+
+/// Extensions PHP has built in (`php -n -m`): always on, never in a DLL.
+fn builtin_extensions(php_dir: &std::path::Path) -> Vec<String> {
+    let out = hidden(&mut std::process::Command::new(php_dir.join("php.exe"))).args(["-n", "-m"]).output();
+    out.map(|o| String::from_utf8_lossy(&o.stdout).lines().filter(|l| !l.starts_with('[') && !l.trim().is_empty()).map(normalize_ext).collect())
+        .unwrap_or_default()
+}
+
+/// Writes the server probe (lr-probe.php) to the packages folder and opens it.
+#[tauri::command]
+fn save_server_probe(state: tauri::State<'_, AppState>) -> Res<()> {
+    let dir = package::packages_dir(&state.home);
+    let file = dir.join("lr-probe.php");
+    write(&file, include_str!("server-probe.php"))?;
+    win::shell_open(&dir.to_string_lossy())
+}
+
+/// Saves a project's server profile (empty text removes it). true: the services must restart,
+/// because the project moves to or from its own PHP pool.
+#[tauri::command]
+fn set_server_profile(state: tauri::State<'_, AppState>, name: String, text: String) -> Res<Value> {
+    if !valid_name(&name) || !state.home.join("www").join(&name).is_dir() {
+        return Err(t!("Project {name} was not found.", name = name));
+    }
+    let mut profile = parse_profile(&text)?;
+    let mut settings = state.lock().settings.clone();
+    // `php = 8.2`: the project moves to the newest installed 8.2.
+    if let Some(minor) = profile.remove("php") {
+        let folder = installed_php(&state.home, &minor)
+            .ok_or_else(|| t!("PHP {version} is not installed: add it under Components, or remove the php line.", version = minor))?;
+        if folder == settings.php {
+            settings.project_php.remove(&name);
+        } else {
+            settings.project_php.insert(name.clone(), folder);
+        }
+    }
+    // Extensions the server has that this PHP has neither as a DLL nor built in.
+    let mut missing = Vec::new();
+    if let Some(list) = profile.get("extensions") {
+        let dir = state.home.join("bin/php").join(settings.php_for(&name));
+        let mut here: Vec<String> = core::php_extensions(&dir, &settings).into_iter().map(|(n, _)| n).collect();
+        here.extend(builtin_extensions(&dir));
+        missing = list.split([',', ' ']).map(normalize_ext).filter(|e| !e.is_empty() && !here.contains(e)).collect();
+    }
+    if profile.is_empty() {
+        settings.server.remove(&name);
+    } else {
+        settings.server.insert(name, profile);
+    }
+    settings.save(&state.home)?;
+    let mut inner = state.lock();
+    let changed = settings != inner.settings;
+    inner.settings = settings;
+    Ok(json!({ "restart": changed && inner.stack.is_some(), "missing": missing }))
 }
 
 /// Runs a doctor fix that has no command of its own (.env, database, DB_PORT).
@@ -1619,7 +1704,7 @@ async fn delete_project(app: AppHandle, name: String, with_db: bool) -> Res<Stri
         let _ = (std::fs::remove_file(crt), std::fs::remove_file(key));
         {
             let mut inner = state.lock();
-            if inner.settings.project_php.remove(&name).is_some() | inner.settings.ssl_projects.remove(&name) | inner.settings.proxy.remove(&name).is_some() | inner.settings.dev.remove(&name).is_some() {
+            if inner.settings.project_php.remove(&name).is_some() | inner.settings.ssl_projects.remove(&name) | inner.settings.proxy.remove(&name).is_some() | inner.settings.dev.remove(&name).is_some() | inner.settings.server.remove(&name).is_some() {
                 inner.settings.save(&state.home)?;
             }
         }
@@ -2157,7 +2242,7 @@ fn main() {
             languages, translations, set_language, conf, set_conf, delete_project, clear_cache, apps, new_password, install_app, save_credentials,
             port_doctor, logs, log_tail, save_cron,
             deploy_info, deploy_save, deploy_forget, deploy_status, deploy_publish, deploy_download, deploy_clone, open_db,
-            set_dbadmin, set_db_password, import_sources, import_scan, import_run, pick_folder, import_sql, share_project, unshare_project, start_dev, stop_dev, project_commands, run_project_command, project_doctor, doctor_fix, linux_check, hosting_package, whats_new, notes_seen
+            set_dbadmin, set_db_password, import_sources, import_scan, import_run, pick_folder, import_sql, share_project, unshare_project, start_dev, stop_dev, project_commands, run_project_command, project_doctor, doctor_fix, linux_check, hosting_package, server_profile, set_server_profile, save_server_probe, whats_new, notes_seen
         ])
         .on_window_event(|window, event| {
             // The close button hides to the tray; quitting is in the tray menu.
