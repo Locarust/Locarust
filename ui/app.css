@@ -639,6 +639,10 @@ legend { padding: 0; margin-bottom: 8px; font-size: 13px; font-weight: 650; }
 .doctor-list li { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding-left: 14px; position: relative; }
 .doctor-list li::before { content: ""; position: absolute; left: 0; top: .55em; width: 7px; height: 7px; border-radius: 50%; background: var(--amber); }
 .doctor-ok { color: var(--muted); }
+.project-panel [data-doctor-line] { flex-wrap: wrap; }
+.doctor-more { display: inline-flex; gap: 4px; margin-left: auto; }
+.linux-list { flex-basis: 100%; padding-left: 104px; }
+.doctor-list li.ok::before { background: var(--lamp); }
 .project-panel [data-doctor-line] { align-items: flex-start; }
 .project-panel [data-doctor-line] .panel-title { padding-top: 6px; }
 .project-panel .cmd-input { width: 220px; font: 12.5px ui-monospace, "Cascadia Mono", Consolas, monospace; }
