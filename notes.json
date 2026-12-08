@@ -1,4 +1,16 @@
 {
+  "0.11.0": {
+    "en": [
+      { "title": "Linux check", "text": "Project settings → Check → Linux check: finds file and table names whose letter case differs from the code (Logo.png vs logo.png). Windows does not mind, a Linux server does." },
+      { "title": "Hosting package", "text": "Project settings → Hosting package: the files, a database dump with the live address already in place and a short README in one zip, ready to upload. Your local database is not changed." },
+      { "title": "Server profile", "text": "Project settings → Server profile: the live server's PHP version, php.ini values and extensions. The project runs with them in its own PHP processes. Read from the server… gives a small file that prints the profile once on the live site." }
+    ],
+    "tr": [
+      { "title": "Linux kontrolü", "text": "Proje ayarları → Kontrol → Linux kontrolü: koddakiyle harf büyüklüğü farklı dosya ve tablo adlarını bulur (Logo.png ile logo.png). Windows aldırmaz, Linux sunucu aldırır." },
+      { "title": "Hosting paketi", "text": "Proje ayarları → Hosting paketi: dosyalar, canlı adresi yerleştirilmiş veritabanı dökümü ve kısa bir README tek zip'te, yüklemeye hazır. Yerel veritabanınız değişmez." },
+      { "title": "Sunucu profili", "text": "Proje ayarları → Sunucu profili: canlı sunucunun PHP sürümü, php.ini değerleri ve eklentileri. Proje bunlarla kendi PHP süreçlerinde çalışır. Sunucudan oku… canlı sitede profili bir kez yazdıran küçük bir dosya verir." }
+    ]
+  },
   "0.10.0": {
     "en": [
       { "title": "Dev server in one click", "text": "The play button on a Node project starts its dev server (npm run dev) for you. The port it prints becomes the project's proxy, so myapp.test opens it; it stops with the services. Output is under LR Tools → Logs." },
