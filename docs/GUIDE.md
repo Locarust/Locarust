@@ -35,6 +35,7 @@ Locarust is a local web server stack for Windows (nginx or Apache, PHP, MySQL/Ma
 | `data\mysql-8.4\`, `data\mariadb-11.4\` | Database files, one folder per major.minor line | MySQL / MariaDB |
 | `data\postgresql-<major>\`, `data\redis\`, `data\mailpit\` | Data of the other services | The services |
 | `backups\` | Backup zips | Locarust |
+| `packages\` | Hosting packages (files + database with the live address + README) | Locarust |
 | `cache\` | Downloaded archives and Composer packages, reused instead of downloaded again | Locarust |
 | `etc\` | Generated config files and **your own** `custom.*` files (see below) | Both |
 | `etc\sites\<project>.<nginx|apache>.conf` | Your hand-written web server config for one project | You |
@@ -80,6 +81,7 @@ The **tray icon** has a short menu: status, open the window, start/stop/restart,
 | Show a project on the internet (temporary https address) | Overview → globe button on the project row | Cloudflare quick tunnel; `logs\share-<project>.log` |
 | Send a project's address to a dev server (Vite, Node…) | Overview → project settings → Proxy | `locarust.json` → `projects.<name>.proxy` |
 | Find and fix what keeps a project from working | Overview → project settings → Check (runs when the panel opens) | Nothing stored; fixes edit hosts, `.env` (`DB_*` only), the project's PHP choice or create the database |
+| Make a zip to upload to hosting by hand | Overview → project settings → Hosting package | `packages\<project>_<time>_hosting.zip`; the database goes through a temporary `lrpkg_*` copy that is dropped |
 | Find letter-case problems before moving to Linux | Overview → project settings → Check → Linux check | Nothing stored; scans the project's own code (not vendor, node_modules, wp-admin, wp-includes), up to 4000 files |
 | Run a project command (npm / Composer script, Artisan…) | Overview → project settings → Commands | Nothing stored; the command opens in a console window (`cmd /K`) in the project folder |
 | Start a project's dev server (`npm run dev`) | Overview → play button, or project settings → Dev server | `locarust.json` → `projects.<name>.dev` (only when not the package.json default); output in `logs\dev-<name>.log` |

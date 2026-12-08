@@ -14,6 +14,7 @@ mod doctor;
 mod core;
 mod import;
 mod mysql;
+mod package;
 mod projectcmd;
 mod quickapp;
 mod services;
@@ -648,6 +649,21 @@ async fn linux_check(app: AppHandle, name: String) -> Res<Value> {
     blocking(&app, move |state| {
         let db = state.db();
         Ok(Value::Array(doctor::linux_check(&state.home, &name, db.as_ref())?))
+    })
+    .await
+}
+
+/// One zip to upload to a hosting account: files, database with the live address, README.
+#[tauri::command]
+async fn hosting_package(app: AppHandle, name: String, url: String) -> Res<String> {
+    let emitter = app.clone();
+    exclusive(&app, move |state| {
+        let settings = state.lock().settings.clone();
+        let db = state.db();
+        let progress = |pct: Option<u64>, text: String| {
+            let _ = emitter.emit("progress", json!({ "pct": pct, "text": text }));
+        };
+        package::build(&state.home, &settings, &name, &url, db.as_ref(), &progress).map(|(_, summary)| summary)
     })
     .await
 }
@@ -1812,6 +1828,7 @@ fn open(state: tauri::State<'_, AppState>, target: String, name: Option<String>)
     let arg = match (target.as_str(), name) {
         ("www" | "logs" | "etc", _) => folder(home.join(&target)),
         ("backups", _) => folder(backup::backups_dir(home)),
+        ("packages", _) => folder(package::packages_dir(home)),
         ("sites", _) => folder(home.join("etc/sites")),
         ("ssl", _) => folder(ssl::ssl_dir(home)),
         ("bin", Some(n)) if SERVICES.iter().any(|(s, _)| *s == n) => folder(home.join("bin").join(n)),
@@ -2140,7 +2157,7 @@ fn main() {
             languages, translations, set_language, conf, set_conf, delete_project, clear_cache, apps, new_password, install_app, save_credentials,
             port_doctor, logs, log_tail, save_cron,
             deploy_info, deploy_save, deploy_forget, deploy_status, deploy_publish, deploy_download, deploy_clone, open_db,
-            set_dbadmin, set_db_password, import_sources, import_scan, import_run, pick_folder, import_sql, share_project, unshare_project, start_dev, stop_dev, project_commands, run_project_command, project_doctor, doctor_fix, linux_check, whats_new, notes_seen
+            set_dbadmin, set_db_password, import_sources, import_scan, import_run, pick_folder, import_sql, share_project, unshare_project, start_dev, stop_dev, project_commands, run_project_command, project_doctor, doctor_fix, linux_check, hosting_package, whats_new, notes_seen
         ])
         .on_window_event(|window, event| {
             // The close button hides to the tray; quitting is in the tray menu.

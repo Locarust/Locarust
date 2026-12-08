@@ -203,6 +203,10 @@ function toggleProjectSettings(button, name) {
         ? `<button class="btn btn-primary" type="button" data-deploy="${esc(name)}">${icon("upload")}<span>${esc(t("Changes and publish"))}</span></button><span class="hint">${esc(p.server)}</span>`
         : `<button class="btn" type="button" data-deploy="${esc(name)}">${icon("upload")}<span>${esc(t("Connect to a server (FTP / SFTP)"))}</span></button><span class="hint">${esc(t("Publish only the files you changed."))}</span>`}
     </div>
+    <form class="panel-line" data-package-form><span class="panel-title">${esc(t("Hosting package"))}</span>
+      <input name="url" type="url" maxlength="200" placeholder="https://example.com" aria-label="${esc(t("Live address"))}" class="cmd-input" spellcheck="false">
+      <button class="btn" type="submit">${icon("archive")}<span>${esc(t("Create"))}</span></button>
+      <span class="hint">${esc(t("Files + database (addresses changed to the live one) + README in one zip, to upload by hand."))}</span></form>
     <form class="panel-line" data-dev-form${p.devCommand || p.dev || p.proxy ? "" : " hidden"}><span class="panel-title">${esc(t("Dev server"))}</span>
       <input name="command" type="text" maxlength="500" placeholder="npm run dev" value="${esc(p.devCommand || "")}" aria-label="${esc(t("Command that starts the dev server"))}" class="cmd-input" spellcheck="false">
       ${p.dev ? `<button class="btn" type="submit">${esc(t("Restart"))}</button>
@@ -230,6 +234,16 @@ function toggleProjectSettings(button, name) {
   renderProjectCommands(row.nextElementSibling.querySelector("[data-cmd-form]"), name);
   renderDoctor(row.nextElementSibling.querySelector("[data-doctor-line]"), name);
   button.setAttribute("aria-expanded", "true");
+  row.nextElementSibling.querySelector("[data-package-form]").addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const url = event.target.elements.url.value.trim();
+    if (!url) { event.target.elements.url.focus(); return; }
+    try {
+      const msg = await run(event.submitter, "hosting_package", { name, url }, t("Preparing the hosting package…"));
+      say(msg, "ok");
+      await invoke("open", { target: "packages" });
+    } catch { /* message shown */ }
+  });
   row.nextElementSibling.querySelector("[data-dev-form]").addEventListener("submit", async (event) => {
     event.preventDefault();
     await startDev(event.submitter, name, event.target.elements.command.value);
