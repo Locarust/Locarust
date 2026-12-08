@@ -248,6 +248,19 @@ impl Db {
         Self::run(cmd, &format!("mysqldump {name}")).map(|_| ())
     }
 
+    /// The tables of one database without CREATE DATABASE / USE, so it can be imported into a
+    /// database of any name (a hosting panel's `user_shop`). No events (need privileges hosting
+    /// rarely gives) and, on MySQL, no GTID lines.
+    pub fn dump_tables(&self, name: &str, out: &Path) -> Result<(), String> {
+        let mut cmd = self.client(&["mariadb-dump.exe", "mysqldump.exe"]);
+        cmd.args(["--single-transaction", "--routines", "--triggers", "--no-tablespaces", &format!("--result-file={}", out.display())]);
+        if !self.mariadb() {
+            cmd.arg("--set-gtid-purged=OFF");
+        }
+        cmd.arg(name);
+        Self::run(cmd, &format!("mysqldump {name}")).map(|_| ())
+    }
+
     /// MariaDB rather than MySQL (the folder is named mariadb-...).
     pub fn mariadb(&self) -> bool {
         self.dir.file_name().is_some_and(|n| n.to_string_lossy().to_lowercase().contains("mariadb"))

@@ -1665,20 +1665,23 @@ fn copy_project(from: &Path, to: &Path, final_root: &Path, src_root: &Path, tick
 
 // ---------- WordPress addresses ----------
 
-/// Replaces the old site address with the new one in a WordPress database, serialized values
-/// included (their lengths are recomputed by PHP itself). Prints the number of changed values.
+/// Replaces old site addresses with the new one in a database, serialized values included (their
+/// lengths are recomputed by PHP itself): WordPress's siteurl/home plus LR_OLD ("a|b"), in the
+/// tables starting with LR_PREFIX ("" = all). Prints the number of changed values.
 const WP_REPLACE: &str = r#"<?php
 mysqli_report(MYSQLI_REPORT_ERROR | MYSQLI_REPORT_STRICT);
 $db = new mysqli('127.0.0.1', 'root', getenv('LR_PASS'), getenv('LR_DB'), (int) getenv('LR_PORT'));
 $db->set_charset('utf8mb4');
 $p = getenv('LR_PREFIX');
 $new = rtrim(getenv('LR_NEW'), '/');
-$old = [];
-foreach (['siteurl', 'home'] as $k) {
-    $r = $db->query("SELECT option_value FROM `{$p}options` WHERE option_name = '$k'")->fetch_row();
-    if ($r && $r[0] !== '' && rtrim($r[0], '/') !== $new) $old[] = rtrim($r[0], '/');
+$old = array_map(fn($o) => rtrim($o, '/'), array_filter(explode('|', (string) getenv('LR_OLD'))));
+if ($db->query("SHOW TABLES LIKE '" . $db->real_escape_string(addcslashes($p . 'options', '%_\\')) . "'")->fetch_row()) {
+    foreach (['siteurl', 'home'] as $k) {
+        $r = $db->query("SELECT option_value FROM `{$p}options` WHERE option_name = '$k'")->fetch_row();
+        if ($r && $r[0] !== '') $old[] = rtrim($r[0], '/');
+    }
 }
-$old = array_values(array_unique($old));
+$old = array_values(array_unique(array_filter($old, fn($o) => $o !== '' && $o !== $new)));
 if (!$old) { echo "0 -\n"; exit; }
 $pairs = [];
 foreach ($old as $o) {
@@ -1726,12 +1729,22 @@ foreach ($db->query("SHOW TABLES LIKE '" . $db->real_escape_string(addcslashes($
 echo $changed, ' ', implode(', ', $old), "\n";
 "#;
 
-fn wordpress_address(home: &Path, php_dir: &Path, project: &Path, db: &Db, database: &str, new_url: &str, work: &Path) -> Result<String, String> {
-    let prefix = read(&project.join("wp-config.php"))
+/// `$table_prefix` from wp-config.php ("wp_" when not set).
+pub(crate) fn wp_prefix(project: &Path) -> String {
+    read(&project.join("wp-config.php"))
         .lines()
         .find(|l| l.trim_start().starts_with("$table_prefix"))
         .and_then(quoted)
-        .unwrap_or_else(|| "wp_".into());
+        .unwrap_or_else(|| "wp_".into())
+}
+
+fn wordpress_address(home: &Path, php_dir: &Path, project: &Path, db: &Db, database: &str, new_url: &str, work: &Path) -> Result<String, String> {
+    replace_addresses(home, php_dir, db, database, &wp_prefix(project), &[], new_url, work)
+}
+
+/// Runs WP_REPLACE on `database`; returns "<changed values> <old addresses>".
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn replace_addresses(home: &Path, php_dir: &Path, db: &Db, database: &str, prefix: &str, old: &[String], new_url: &str, work: &Path) -> Result<String, String> {
     let script = work.join("wp-address.php");
     write(&script, WP_REPLACE)?;
     let php = php_dir.join("php.exe");
@@ -1745,6 +1758,7 @@ fn wordpress_address(home: &Path, php_dir: &Path, project: &Path, db: &Db, datab
         .env("LR_DB", database)
         .env("LR_PREFIX", prefix)
         .env("LR_NEW", new_url)
+        .env("LR_OLD", old.join("|"))
         .current_dir(home)
         .output()
         .map_err(|e| format!("php: {e}"))?;
