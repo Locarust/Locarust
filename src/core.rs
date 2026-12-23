@@ -1949,6 +1949,58 @@ mod tests {
         assert!(result.is_ok());
     }
 
+    /// Needs a real MySQL: a project's own account is created, limited to its database, its
+    /// password changes, and it is removed with the database.
+    #[test]
+    #[ignore]
+    fn project_database_user() {
+        let home = home();
+        let mut s = Settings::load(&home);
+        assert!(!s.mysql.is_empty(), "no version under bin/mysql");
+        s.port = 18086;
+        s.db_port = 13307;
+        // An empty projects folder: only the database matters here.
+        let folder = std::env::temp_dir().join(format!("locarust-pu-{}", std::process::id()));
+        fs::create_dir_all(&folder).unwrap();
+        set_www(&folder.to_string_lossy());
+        let stack = Stack::start(&home, &s).unwrap();
+        let db = stack.db.clone().unwrap();
+        let (mine, other) = (format!("pu_{}", std::process::id()), format!("po_{}", std::process::id()));
+        let twin = mine.replacen('_', "x", 1);
+        for d in [&mine, &other, &twin] {
+            db.create(d).unwrap();
+        }
+        let sign_in = |user: &str, password: &str, sql: &str| {
+            let mut cmd = Command::new(mysql::tool(&db.dir, &["mariadb.exe", "mysql.exe"]));
+            cmd.args(["--host=127.0.0.1", &format!("--port={}", db.port), &format!("--user={user}"), "--batch", "-e", sql]).env("MYSQL_PWD", password);
+            hidden(&mut cmd).output().unwrap().status.success()
+        };
+        let result = std::panic::catch_unwind(|| {
+            assert!(!db.has_project_user(&mine));
+            assert_eq!(db.set_project_user(&mine, "First1pass").unwrap(), mine);
+            assert!(db.has_project_user(&mine));
+            assert!(sign_in(&mine, "First1pass", &format!("CREATE TABLE `{mine}`.t (x INT); SELECT * FROM `{mine}`.t")));
+            // Neither another database nor one the "_" of its name would match as a wildcard.
+            for foreign in [&other, &twin] {
+                assert!(!sign_in(&mine, "First1pass", &format!("CREATE TABLE `{foreign}`.t (x INT)")), "{foreign}");
+            }
+            assert!(!sign_in(&mine, "wrong", "SELECT 1"));
+            db.set_project_user(&mine, "Second2pass").unwrap();
+            assert!(!sign_in(&mine, "First1pass", "SELECT 1") && sign_in(&mine, "Second2pass", "SELECT 1"));
+            assert!(db.set_project_user("root", "x").is_err() && db.set_project_user(&mine, "").is_err() && db.set_project_user(&mine, "a b").is_err());
+            db.drop_project_user(&mine);
+            assert!(!db.has_project_user(&mine) && !sign_in(&mine, "Second2pass", "SELECT 1"));
+        });
+        for d in [&mine, &other, &twin] {
+            let _ = db.query(&format!("DROP DATABASE `{d}`"));
+        }
+        db.drop_project_user(&mine);
+        drop(stack);
+        set_www("");
+        let _ = fs::remove_dir_all(&folder);
+        assert!(result.is_ok());
+    }
+
     /// A projects folder outside Locarust: projects are found there and served by nginx.
     #[test]
     #[ignore]
