@@ -271,7 +271,7 @@ async fn overview(app: AppHandle) -> Res<Value> {
         let list: Vec<Value> = names
             .iter()
             .map(|name| {
-                let dir = home.join("www").join(name);
+                let dir = www_dir(home).join(name);
                 json!({
                     "name": name,
                     "url": s.url(name),
@@ -310,6 +310,7 @@ async fn overview(app: AppHandle) -> Res<Value> {
             "runAtLogon": run_at_logon(),
             "tools": { "code": services::vs_code().is_some(), "bash": services::git_bash().is_some() },
             "tld": tld(),
+            "wwwDefault": home.join("www"),
             "tlds": TLDS,
             "cron": s.cron.iter().map(|j| json!({ "project": j.project, "every": j.every, "command": j.command })).collect::<Vec<_>>(),
             "onPath": services::on_user_path(home),
@@ -361,7 +362,20 @@ fn save_settings(app: AppHandle, state: tauri::State<'_, AppState>, settings: Va
         new.tld = t.into();
         set_tld(t);
     }
+    if let Some(w) = settings["www"].as_str() {
+        let w = w.trim().replace('/', "\\");
+        let w = w.trim_end_matches('\\');
+        let default = state.home.join("www").to_string_lossy().to_lowercase();
+        new.www = if w.is_empty() || w.to_lowercase() == default { String::new() } else { w.to_string() };
+        if !new.www.is_empty() {
+            if !valid_www(&state.home, &new.www) {
+                return Err(t!("Choose a folder on a drive, outside the Locarust folder (for example D:\\Sites)."));
+            }
+            std::fs::create_dir_all(&new.www).map_err(|e| t!("Could not create {path}: {error}", path = new.www, error = e))?;
+        }
+    }
     new.save(&state.home)?;
+    set_www(&new.www);
     let old = std::mem::replace(&mut inner.settings, new.clone());
     let needs_restart = inner.stack.is_some() && Settings { autostart: old.autostart, ..new } != old;
     drop(inner);
@@ -614,7 +628,7 @@ fn delete_profile(app: AppHandle, state: tauri::State<'_, AppState>, name: Strin
 /// tool: "cmd", "bash" or "code"; with a project it opens in that folder with that project's PHP.
 #[tauri::command]
 fn open_tool(state: tauri::State<'_, AppState>, tool: String, name: Option<String>) -> Res<()> {
-    if name.as_deref().is_some_and(|n| !valid_name(n) || !state.home.join("www").join(n).is_dir()) {
+    if name.as_deref().is_some_and(|n| !valid_name(n) || !www_dir(&state.home).join(n).is_dir()) {
         return Err(t!("Invalid project name."));
     }
     let settings = state.lock().settings.clone();
@@ -628,7 +642,7 @@ async fn project_doctor(app: AppHandle, name: String) -> Res<Value> {
         return Err(t!("Invalid project name."));
     }
     blocking(&app, move |state| {
-        let dir = state.home.join("www").join(&name);
+        let dir = www_dir(&state.home).join(&name);
         if !dir.is_dir() {
             return Err(t!("Unknown project."));
         }
@@ -718,7 +732,7 @@ fn save_server_probe(state: tauri::State<'_, AppState>) -> Res<()> {
 /// because the project moves to or from its own PHP pool.
 #[tauri::command]
 fn set_server_profile(state: tauri::State<'_, AppState>, name: String, text: String) -> Res<Value> {
-    if !valid_name(&name) || !state.home.join("www").join(&name).is_dir() {
+    if !valid_name(&name) || !www_dir(&state.home).join(&name).is_dir() {
         return Err(t!("Project {name} was not found.", name = name));
     }
     let mut profile = parse_profile(&text)?;
@@ -770,7 +784,7 @@ fn project_commands(state: tauri::State<'_, AppState>, name: String) -> Res<Valu
     if !valid_name(&name) {
         return Err(t!("Invalid project name."));
     }
-    let list = projectcmd::list(&state.home.join("www").join(&name));
+    let list = projectcmd::list(&www_dir(&state.home).join(&name));
     Ok(list.into_iter().map(|(group, command)| json!({ "group": group, "command": command })).collect())
 }
 
@@ -891,13 +905,16 @@ fn windows_dialog(make: &str, field: &str, title: String, start: &str) -> Res<Op
 
 /// Windows' own folder picker. None when cancelled.
 #[tauri::command]
-async fn pick_folder(app: AppHandle, start: String) -> Res<Option<String>> {
+async fn pick_folder(app: AppHandle, start: String, projects: Option<bool>) -> Res<Option<String>> {
+    let projects = projects == Some(true);
     blocking(&app, move |_| {
         windows_dialog(
-            "$d = New-Object System.Windows.Forms.FolderBrowserDialog; $d.Description = $env:LR_TITLE; $d.ShowNewFolderButton = $false; \
-             if ($env:LR_START -and (Test-Path -LiteralPath $env:LR_START)) { $d.SelectedPath = $env:LR_START }",
+            &format!(
+                "$d = New-Object System.Windows.Forms.FolderBrowserDialog; $d.Description = $env:LR_TITLE; $d.ShowNewFolderButton = ${projects}; \
+                 if ($env:LR_START -and (Test-Path -LiteralPath $env:LR_START)) {{ $d.SelectedPath = $env:LR_START }}"
+            ),
             "SelectedPath",
-            t!("Choose the folder the program is installed in"),
+            if projects { t!("Choose the folder for your projects") } else { t!("Choose the folder the program is installed in") },
             &start,
         )
     })
@@ -1177,7 +1194,7 @@ fn cron(app: AppHandle) {
             continue;
         }
         for (i, job) in settings.cron.iter().enumerate() {
-            let dir = state.home.join("www").join(&job.project);
+            let dir = www_dir(&state.home).join(&job.project);
             if minute % job.every as u64 != 0 || running.contains_key(&i) || !dir.is_dir() {
                 continue;
             }
@@ -1286,7 +1303,7 @@ async fn set_project_proxy(app: AppHandle, name: String, port: u16) -> Res<Strin
     }
     let n = name.clone();
     let own_conf = blocking(&app, move |state| {
-        if !state.home.join("www").join(&n).is_dir() {
+        if !www_dir(&state.home).join(&n).is_dir() {
             return Err(t!("Unknown project."));
         }
         {
@@ -1428,7 +1445,7 @@ fn notepad(path: &std::path::Path) -> Res<()> {
 /// block is copied to etc/sites/<project>.<web>.conf; from then on Locarust never overwrites it.
 #[tauri::command]
 fn edit_site_conf(state: tauri::State<'_, AppState>, name: String) -> Res<String> {
-    if !valid_name(&name) || !state.home.join("www").join(&name).is_dir() {
+    if !valid_name(&name) || !www_dir(&state.home).join(&name).is_dir() {
         return Err(t!("Project {name} was not found.", name = name));
     }
     let settings = state.lock().settings.clone();
@@ -1605,7 +1622,7 @@ fn set_conf(state: tauri::State<'_, AppState>, section: String, values: BTreeMap
 /// Changes the project's PHP version; empty = default. true: the services must restart.
 #[tauri::command]
 fn set_project_php(state: tauri::State<'_, AppState>, name: String, php: String) -> Res<bool> {
-    if !valid_name(&name) || !state.home.join("www").join(&name).is_dir() {
+    if !valid_name(&name) || !www_dir(&state.home).join(&name).is_dir() {
         return Err(t!("Project {name} was not found.", name = name));
     }
     if !php.is_empty() && !versions(&state.home, "php").contains(&php) {
@@ -1680,7 +1697,7 @@ async fn quick_app(app: AppHandle, template: String, name: String, version: Stri
 #[tauri::command]
 async fn delete_project(app: AppHandle, name: String, with_db: bool) -> Res<String> {
     exclusive(&app, move |state| {
-        let dir = state.home.join("www").join(&name);
+        let dir = www_dir(&state.home).join(&name);
         if !valid_name(&name) || !dir.is_dir() {
             return Err(t!("Project {name} was not found.", name = name));
         }
@@ -1797,7 +1814,7 @@ async fn start_dev(app: AppHandle, name: String, command: String) -> Res<String>
     let command = command.trim().to_string();
     let n = name.clone();
     let port = blocking(&app, move |state| {
-        let dir = state.home.join("www").join(&n);
+        let dir = www_dir(&state.home).join(&n);
         let old = {
             let mut inner = state.lock();
             inner.devs.retain(|_, dev| dev.alive());
@@ -1911,13 +1928,14 @@ fn open(state: tauri::State<'_, AppState>, target: String, name: Option<String>)
         p.into_os_string()
     };
     let arg = match (target.as_str(), name) {
-        ("www" | "logs" | "etc", _) => folder(home.join(&target)),
+        ("www", _) => folder(www_dir(home)),
+        ("logs" | "etc", _) => folder(home.join(&target)),
         ("backups", _) => folder(backup::backups_dir(home)),
         ("packages", _) => folder(package::packages_dir(home)),
         ("sites", _) => folder(home.join("etc/sites")),
         ("ssl", _) => folder(ssl::ssl_dir(home)),
         ("bin", Some(n)) if SERVICES.iter().any(|(s, _)| *s == n) => folder(home.join("bin").join(n)),
-        ("folder", Some(n)) if valid_name(&n) => home.join("www").join(n).into_os_string(),
+        ("folder", Some(n)) if valid_name(&n) => www_dir(home).join(n).into_os_string(),
         ("site", Some(n)) if valid_name(&n) => state.lock().settings.url(&n).into(),
         ("mailpit", _) => format!("http://127.0.0.1:{}/", state.lock().settings.mail_port).into(),
         ("release", _) => {

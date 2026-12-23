@@ -429,6 +429,7 @@ legend { padding: 0; margin-bottom: 8px; font-size: 13px; font-weight: 650; }
 .segmented label:has(input:checked) { background: var(--accent-soft); color: var(--accent-ink); font-weight: 600; }
 .ports { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 8px 18px; }
 .settings .ports label { grid-template-columns: 1fr 100px; }
+.path-input { flex: 1; min-width: 0; max-width: 420px; font: 12.5px ui-monospace, "Cascadia Mono", Consolas, monospace; }
 .settings-block { margin-top: 26px; max-width: 620px; display: grid; gap: 8px; }
 .settings-block h2 { margin: 0; }
 .settings-block:first-child { margin: 0 0 22px; }

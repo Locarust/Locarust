@@ -29,6 +29,12 @@ Change a port when another program already uses it. **Save** applies and restart
 
 **Domain suffix:** `.slw` (default), `.test` or `.local`. Projects open at `name.suffix`; the hosts file (one admin prompt) and HTTPS certificates follow.
 
+## Projects folder
+
+By default projects live in `www` inside Locarust. **Settings → Projects folder** points Locarust at any other folder (for example `D:\Sites`): every folder in it is a project. Leave it empty for the default. Saving restarts the running services and the hosts file follows on the next start. Projects already in the old folder are not moved: move their folders yourself.
+
+The folder must be on a drive and outside the Locarust folder (its `bin`, `data`, `etc` would turn into projects).
+
 ## Port doctor
 
 ![Port doctor](https://raw.githubusercontent.com/Locarust/Locarust/main/site/img/port-doctor.png)
@@ -58,7 +64,7 @@ A command that runs in a project folder every N minutes (1–1440) while the ser
 | **Community and support** | Ask a question, report a bug, open the guide |
 | **Updates** | Check now; Locarust also checks at start and every hour |
 | **Download cache** | Size of saved downloads; **Empty the cache** frees the space |
-| **Folders** | www, logs, config files; **Sync the hosts file** |
+| **Folders** | projects folder (www), logs, config files; **Sync the hosts file** |
 
 ## The tray icon
 

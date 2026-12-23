@@ -46,7 +46,7 @@ const APACHE_MODULES: &[&str] = &[
 /// A project's generated Apache virtual hosts (http, plus https when on).
 pub fn apache_site(home: &Path, settings: &Settings, name: &str) -> String {
     let tld = crate::core::tld();
-    let root = slash(&docroot(&home.join("www").join(name)));
+    let root = slash(&docroot(&www_dir(home).join(name)));
     let pool = settings.pool_of(home, name);
     if let Some(dev) = settings.proxy.get(name) {
         // As in nginx: 127.0.0.1 first, ::1 as hot standby; mod_proxy adds X-Forwarded-Host.
@@ -130,7 +130,7 @@ pub fn apache_conf(home: &Path, settings: &Settings) -> String {
         .collect();
     // http://localhost lists the www folder, like XAMPP/WAMP; localhost/<project>/ runs PHP (default
     // version); /phpmyadmin and /adminer are the database managers. The same on https.
-    let www = slash(&home.join("www"));
+    let www = slash(&www_dir(home));
     let (aliases, rules) = crate::dbadmin::apache_parts(home);
     let localhost = format!(
         r#"    ServerName localhost
@@ -570,8 +570,8 @@ pub fn open_tool(home: &Path, settings: &Settings, tool: &str, project: Option<&
     const CREATE_NEW_CONSOLE: u32 = 0x0000_0010;
     let path = project_path(home, settings, project)?;
     let dir = match project {
-        Some(name) => home.join("www").join(name),
-        None => home.join("www"),
+        Some(name) => www_dir(home).join(name),
+        None => www_dir(home),
     };
     let mut cmd = match tool {
         "cmd" => {

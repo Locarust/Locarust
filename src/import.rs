@@ -5,7 +5,7 @@
 //! of its data folder. Each database is checked after the import: tables, views, routines,
 //! triggers, events and the exact row count of every table.
 
-use crate::core::{self, detect_stack, dir_size, io, projects, valid_name, version_key, write, Settings};
+use crate::core::{self, detect_stack, dir_size, io, projects, valid_name, version_key, write, www_dir, Settings};
 use crate::mysql::{pipe_sql, tool, Db};
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -1882,7 +1882,7 @@ pub fn run(home: &Path, settings: &Settings, target: Option<&Db>, plan: &Plan, p
         if !valid_name(&p.name) {
             return Err(t!("A project name may only contain lowercase letters (a-z), digits and hyphens."));
         }
-        if existing.contains(&p.name) || home.join("www").join(&p.name).exists() || !names.insert(p.name.clone()) {
+        if existing.contains(&p.name) || www_dir(home).join(&p.name).exists() || !names.insert(p.name.clone()) {
             return Err(t!("A project named {name} already exists.", name = p.name));
         }
         if !p.php.is_empty() && !installed.contains(&p.php) && !catalog.contains(&p.php) {
@@ -2038,7 +2038,7 @@ pub fn run(home: &Path, settings: &Settings, target: Option<&Db>, plan: &Plan, p
         step += 1;
         let from = src.www.join(&p.folder);
         let staged = work.0.join("www").join(&p.name);
-        let dest = home.join("www").join(&p.name);
+        let dest = www_dir(home).join(&p.name);
         let total = dir_size(&from).max(1);
         let mut done = 0u64;
         let mut shown = Instant::now();
@@ -2288,7 +2288,7 @@ mod e2e {
 {}", target.run_sql(&sql).unwrap_or_else(|e| e));
         }
         for p in &plan.projects {
-            let dir = home.join("www").join(&p.name);
+            let dir = www_dir(&home).join(&p.name);
             for f in [".env", "wp-config.php"] {
                 if let Ok(t) = fs::read_to_string(dir.join(f)) {
                     println!("--- {}/{f}

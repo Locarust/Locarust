@@ -6,7 +6,7 @@
 //! `<project>.secret` (the password, encrypted for the Windows user with DPAPI).
 //! Files the server would overwrite are first downloaded to backups\<project>_server_<time>.
 
-use crate::core::{io, valid_name, write};
+use crate::core::{io, valid_name, write, www_dir};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
@@ -483,7 +483,7 @@ impl Conn {
 // ---------- commands ----------
 
 fn project_dir(home: &Path, project: &str) -> Result<PathBuf, String> {
-    let dir = home.join("www").join(project);
+    let dir = www_dir(home).join(project);
     if valid_name(project) && dir.is_dir() { Ok(dir) } else { Err(t!("Invalid project name.")) }
 }
 
@@ -688,7 +688,7 @@ pub fn clone(home: &Path, project: &str, mut remote: Remote, password: &str, pro
     if !valid_name(project) {
         return Err(t!("Invalid project name."));
     }
-    let dir = home.join("www").join(project);
+    let dir = www_dir(home).join(project);
     if dir.exists() {
         return Err(t!("{name} already exists.", name = project));
     }
@@ -769,7 +769,7 @@ mod tests {
         let remote = Remote { protocol: p[0].into(), user: p[1].into(), host: p[3].into(), port: p[4].parse().unwrap(), path: p[5].into(), insecure_tls: true, ..Default::default() };
         let home = std::env::temp_dir().join(format!("locarust-deploy-{}-{}", p[0], std::process::id()));
         let _ = fs::remove_dir_all(&home);
-        let site = home.join("www/site");
+        let site = www_dir(&home).join("site");
         fs::create_dir_all(site.join("css/deep")).unwrap();
         fs::write(site.join("index.php"), "<?php echo 1;").unwrap();
         fs::write(site.join("css/deep/a.css"), "a{}").unwrap();
@@ -794,10 +794,10 @@ mod tests {
         std::thread::sleep(Duration::from_millis(1100));
         fs::write(site.join("index.php"), "<?php echo 22;").unwrap();
         clone(&home, "copy", remote.clone(), p[2], &none).unwrap();
-        assert_eq!(fs::read_to_string(home.join("www/copy/css/deep/a.css")).unwrap(), "a{}");
-        assert!(!home.join("www/copy/.env").exists());
+        assert_eq!(fs::read_to_string(www_dir(&home).join("copy/css/deep/a.css")).unwrap(), "a{}");
+        assert!(!www_dir(&home).join("copy/.env").exists());
         std::thread::sleep(Duration::from_millis(1100));
-        fs::write(home.join("www/copy/css/deep/a.css"), "b{color:red}").unwrap();
+        fs::write(www_dir(&home).join("copy/css/deep/a.css"), "b{color:red}").unwrap();
         publish(&home, "copy", &["css/deep/a.css".to_string()], &none).unwrap();
 
         let s = status(&home, "site", &none).unwrap();
@@ -827,7 +827,7 @@ mod tests {
         let p: Vec<&str> = spec.splitn(6, ' ').collect();
         let remote = Remote { protocol: p[0].into(), user: p[1].into(), host: p[3].into(), port: p[4].parse().unwrap(), path: p[5].into(), ..Default::default() };
         let home = std::env::temp_dir().join(format!("locarust-probe-{}", std::process::id()));
-        fs::create_dir_all(home.join("www/site")).unwrap();
+        fs::create_dir_all(www_dir(&home).join("site")).unwrap();
         let none = |_: Option<u64>, _: String| {};
         let result = configure(&home, "site", remote, Some(p[2])).and_then(|m| status(&home, "site", &none).map(|s| format!("{m} {} files on the server: {:?}", s.len(), s.iter().take(5).map(|v| v["path"].clone()).collect::<Vec<_>>())));
         let _ = fs::remove_dir_all(&home);

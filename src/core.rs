@@ -24,6 +24,36 @@ pub fn set_tld(suffix: &str) {
     TLD_INDEX.store(index, std::sync::atomic::Ordering::Relaxed);
 }
 
+/// The folder chosen for the projects (set from Settings when they are loaded or saved).
+static WWW: std::sync::RwLock<Option<PathBuf>> = std::sync::RwLock::new(None);
+
+pub fn set_www(path: &str) {
+    *WWW.write().unwrap_or_else(|e| e.into_inner()) = (!path.is_empty()).then(|| PathBuf::from(path));
+}
+
+/// The folder that holds the projects: the chosen one, otherwise <home>\www.
+pub fn www_dir(home: impl AsRef<Path>) -> PathBuf {
+    WWW.read().unwrap_or_else(|e| e.into_inner()).clone().unwrap_or_else(|| home.as_ref().join("www"))
+}
+
+/// A projects folder the user may choose: a Windows drive path (not a drive root), outside
+/// Locarust's own folder (its bin, etc, data... would turn into "projects"), and safe inside the
+/// quoted paths of nginx.conf / httpd.conf.
+pub fn valid_www(home: &Path, path: &str) -> bool {
+    let norm = |p: &str| p.replace('/', "\\").trim_end_matches('\\').to_lowercase();
+    let (p, h) = (norm(path), norm(&home.to_string_lossy()));
+    let b = p.as_bytes();
+    b.len() > 3
+        && b.len() <= 240
+        && b[0].is_ascii_alphabetic()
+        && p[1..].starts_with(":\\")
+        && !b.iter().any(|c| *c < 32 || b"\"'<>|?*;{}$%^`".contains(c))
+        && p[3..].split('\\').all(|part| !part.is_empty() && part != "." && part != ".." && !part.ends_with(' '))
+        && h != p
+        && !h.starts_with(&format!("{p}\\"))
+        && (!p.starts_with(&format!("{h}\\")) || p == format!("{h}\\www"))
+}
+
 /// "blog.slw": a project label plus one of our suffixes.
 pub fn valid_domain(domain: &str) -> bool {
     domain.split_once('.').is_some_and(|(name, suffix)| valid_name(name) && TLDS.contains(&suffix))
@@ -252,6 +282,8 @@ pub struct Settings {
     pub tld: String,
     /// MySQL/MariaDB root password (empty: none, the local default).
     pub db_password: String,
+    /// Folder that holds the projects (empty: the www folder inside Locarust's own).
+    pub www: String,
     /// Database manager opened by the database buttons: one of DB_ADMINS, or empty.
     pub dbadmin: String,
     /// Scheduled commands run while the services are on.
@@ -432,6 +464,8 @@ impl Settings {
         s.db_password = json["db_password"].as_str().filter(|p| valid_db_password(p)).unwrap_or_default().to_string();
         s.dbadmin = json["dbadmin"].as_str().filter(|d| DB_ADMINS.contains(d)).unwrap_or_default().to_string();
         set_tld(&s.tld);
+        s.www = json["www"].as_str().filter(|w| valid_www(home, w)).unwrap_or_default().to_string();
+        set_www(&s.www);
         s.cron = serde_json::from_value::<Vec<CronJob>>(json["cron"].clone())
             .unwrap_or_default()
             .into_iter()
@@ -476,6 +510,7 @@ impl Settings {
         map.insert("tld".into(), self.tld.clone().into());
         map.insert("db_password".into(), self.db_password.clone().into());
         map.insert("dbadmin".into(), self.dbadmin.clone().into());
+        map.insert("www".into(), self.www.clone().into());
         map.insert("cron".into(), serde_json::to_value(&self.cron).unwrap_or_default());
         map.into()
     }
@@ -612,7 +647,7 @@ pub fn valid_name(name: &str) -> bool {
 
 /// Every valid folder under www is a project.
 pub fn projects(home: &Path) -> Vec<String> {
-    let mut found: Vec<String> = fs::read_dir(home.join("www"))
+    let mut found: Vec<String> = fs::read_dir(www_dir(home))
         .into_iter()
         .flatten()
         .flatten()
@@ -692,7 +727,7 @@ pub fn create_php_project(home: &Path, name: &str, settings: &Settings, with_db:
     if !valid_name(name) {
         return Err(t!("A project name may only contain lowercase letters (a-z), digits and hyphens."));
     }
-    let dir = home.join("www").join(name);
+    let dir = www_dir(home).join(name);
     if dir.exists() {
         return Err(t!("{path} already exists.", path = dir.display()));
     }
@@ -705,7 +740,7 @@ pub fn create_php_project(home: &Path, name: &str, settings: &Settings, with_db:
 
 /// Writes locarust.txt with the connection details into the project and keeps it out of git.
 pub fn write_project_info(home: &Path, name: &str, settings: &Settings, with_db: bool) -> Result<(), String> {
-    let dir = home.join("www").join(name);
+    let dir = www_dir(home).join(name);
     let database = if with_db {
         format!(
             "{} ({})\r\n  Server  : 127.0.0.1:{}\r\n  User    : root\r\n  Password: {}",
@@ -911,7 +946,7 @@ pub fn site_override(home: &Path, name: &str, web: &str) -> PathBuf {
 /// A project's generated nginx server block (http, plus https when on).
 pub fn nginx_site(home: &Path, settings: &Settings, name: &str) -> String {
     let conf = slash(&home.join("bin/nginx").join(&settings.nginx).join("conf"));
-    let root = slash(&docroot(&home.join("www").join(name)));
+    let root = slash(&docroot(&www_dir(home).join(name)));
     let pool = settings.pool_of(home, name);
     let port = settings.port;
     let tld = tld();
@@ -1007,7 +1042,7 @@ fn nginx_conf(home: &Path, nginx_dir: &Path, settings: &Settings) -> String {
     };
     let custom = slash(&home.join("etc/nginx/custom.conf"));
     let basics = settings.render_conf("nginx");
-    let www = slash(&home.join("www"));
+    let www = slash(&www_dir(home));
     // localhost answers on https too (the browser may switch to it by itself).
     let localhost_ssl = if settings.any_https() {
         let (crt, key) = crate::ssl::site_files(home, "localhost");
@@ -1373,8 +1408,7 @@ fn write_nginx_conf(home: &Path, nginx_dir: &Path, settings: &Settings) -> Resul
 
 /// Writes and validates the selected web server's config.
 pub(crate) fn write_web_conf(home: &Path, settings: &Settings) -> Result<(), String> {
-    for dir in ["logs", "temp", "www", "etc/sites"] {
-        let dir = home.join(dir);
+    for dir in [home.join("logs"), home.join("temp"), www_dir(home), home.join("etc/sites")] {
         io(fs::create_dir_all(&dir), &dir)?;
     }
     for (file, text) in [
@@ -1752,6 +1786,27 @@ mod tests {
     }
 
     #[test]
+    fn projects_folder_rules() {
+        let home = Path::new("C:\\Locarust");
+        for ok in ["D:\\Sites", "d:/Sites/My Work", "E:\\a\\b\\", "C:\\Locarust\\www", "C:\\Users\\Ali\\Projects"] {
+            assert!(valid_www(home, ok), "{ok}");
+        }
+        for bad in [
+            "", "www", "D:", "D:\\", "\\\\server\\share", "D:\\Sites\\..\\x", "D:\\a\"b", "D:\\a;b", "D:\\a{b}", "D:\\a$b",
+            "C:\\", "C:\\Locarust", "C:\\Locarust\\bin", "c:\\locarust\\data\\x", "D:\\x ",
+        ] {
+            assert!(!valid_www(home, bad), "{bad}");
+        }
+    }
+
+    #[test]
+    fn projects_folder_is_saved() {
+        // Not through Settings::load: it sets the process-wide folder that parallel tests read.
+        let s = Settings { www: "D:\\Sites".into(), ..Default::default() };
+        assert_eq!(s.to_json()["www"], "D:\\Sites");
+    }
+
+    #[test]
     fn https_for_one_project() {
         let dir = std::env::temp_dir().join(format!("locarust-https-one-{}", std::process::id()));
         fs::create_dir_all(&dir).unwrap();
@@ -1847,17 +1902,17 @@ mod tests {
         db.query(&format!("CREATE TABLE `{database}`.t (x INT); INSERT INTO `{database}`.t VALUES (42)")).unwrap();
 
         let zip = crate::backup::backup_project(&home, &name, Some(&db)).unwrap();
-        fs::remove_dir_all(home.join("www").join(&name)).unwrap();
+        fs::remove_dir_all(www_dir(&home).join(&name)).unwrap();
         db.query(&format!("DROP DATABASE `{database}`")).unwrap();
         let zip_name = zip.file_name().unwrap().to_string_lossy().into_owned();
         crate::backup::restore(&home, &zip_name, Some(&db)).unwrap();
         // Must not overwrite what exists.
         assert!(crate::backup::restore(&home, &zip_name, Some(&db)).is_err());
 
-        assert!(home.join("www").join(&name).join("public/index.php").is_file());
+        assert!(www_dir(&home).join(&name).join("public/index.php").is_file());
         assert_eq!(db.query(&format!("SELECT x FROM `{database}`.t")).unwrap().trim(), "42");
 
-        fs::remove_dir_all(home.join("www").join(&name)).unwrap();
+        fs::remove_dir_all(www_dir(&home).join(&name)).unwrap();
         db.query(&format!("DROP DATABASE `{database}`")).unwrap();
         fs::remove_file(&zip).unwrap();
         drop(stack);
@@ -1889,9 +1944,38 @@ mod tests {
                 assert!(page.contains(&format!("PHP {number}")), "{name} -> {php}: {page}");
             }
         });
-        fs::remove_dir_all(home.join("www").join(&a)).unwrap();
-        fs::remove_dir_all(home.join("www").join(&b)).unwrap();
+        fs::remove_dir_all(www_dir(&home).join(&a)).unwrap();
+        fs::remove_dir_all(www_dir(&home).join(&b)).unwrap();
         assert!(result.is_ok());
+    }
+
+    /// A projects folder outside Locarust: projects are found there and served by nginx.
+    #[test]
+    #[ignore]
+    fn custom_projects_folder() {
+        let home = home();
+        let folder = std::env::temp_dir().join(format!("locarust-sites-{}", std::process::id()));
+        fs::create_dir_all(&folder).unwrap();
+        let mut s = Settings::load(&home);
+        s.port = 18085;
+        s.mysql = String::new();
+        s.www = folder.to_string_lossy().into_owned();
+        assert!(valid_www(&home, &s.www));
+        set_www(&s.www);
+        let name = format!("cf-{}", std::process::id());
+        create_php_project(&home, &name, &s, false).unwrap();
+        let result = std::panic::catch_unwind(|| {
+            assert_eq!(projects(&home), vec![name.clone()]);
+            let _stack = Stack::start(&home, &s).unwrap();
+            let page = get(s.port, &format!("{name}.{TLD}"), "/");
+            assert!(page.contains("is working"), "{page}");
+            // http://localhost lists the chosen folder.
+            assert!(get(s.port, "localhost", "/").contains(&name));
+        });
+        set_www("");
+        let _ = fs::remove_dir_all(&folder);
+        assert!(result.is_ok());
+        assert!(!projects(&home).contains(&name));
     }
 
     /// Internet + real services: downloads Apache, Redis, Memcached, Mailpit;
@@ -1932,7 +2016,7 @@ mod tests {
                 assert!(!port_busy(port), "{port} still open");
             }
         });
-        fs::remove_dir_all(home.join("www").join(&name)).unwrap();
+        fs::remove_dir_all(www_dir(&home).join(&name)).unwrap();
         assert!(result.is_ok());
         // A child process writes the last line while exiting; allow a few seconds.
         let shut = (0..30).any(|_| {
@@ -1978,7 +2062,7 @@ mod tests {
                 assert!(index.contains(&format!("{name}/")) && index.contains("Index of"), "{web} localhost: {index}");
             }
         });
-        fs::remove_dir_all(home.join("www").join(&name)).unwrap();
+        fs::remove_dir_all(www_dir(&home).join(&name)).unwrap();
         assert!(result.is_ok());
     }
 
@@ -2005,7 +2089,7 @@ mod tests {
                 assert!(get(s.port, "unknown.slw", "/").contains(" 404 "));
             }
         });
-        fs::remove_dir_all(home.join("www").join(&name)).unwrap();
+        fs::remove_dir_all(www_dir(&home).join(&name)).unwrap();
         assert!(result.is_ok());
         assert!(!port_busy(18080), "nginx did not stop");
     }

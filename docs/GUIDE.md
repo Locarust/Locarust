@@ -30,7 +30,7 @@ Locarust is a local web server stack for Windows (nginx or Apache, PHP, MySQL/Ma
 | `bin\<service>\<version>\` | One folder per installed version: `bin\php\php-8.5.13-nts-Win32-vs17-x64`, `bin\mysql\mysql-8.4.3-winx64`… | Installer and the Components tab |
 | `bin\shims\` | `php.cmd`, `composer.cmd`, `mysql.cmd`, `node.cmd`… pointing to the selected versions | Locarust |
 | `bin\composer\composer.phar` | Composer, downloaded on first use and checked against its published hash | Locarust |
-| `www\<project>\` | Your projects; every folder is a site | You |
+| `www\<project>\` | Your projects; every folder is a site. Settings → Projects folder can move `www` to another folder (this guide then means that folder) | You |
 | `www\<project>\locarust.txt` | The project's address, folder, PHP version and database details (blocked from the browser, kept out of git) | Locarust |
 | `data\mysql-8.4\`, `data\mariadb-11.4\` | Database files, one folder per major.minor line | MySQL / MariaDB |
 | `data\postgresql-<major>\`, `data\redis\`, `data\mailpit\` | Data of the other services | The services |

@@ -59,7 +59,7 @@ fn tunnel_url(line: &str) -> Option<String> {
 
 /// Opens a tunnel to the project's local site and waits for its public address (up to a minute).
 pub fn start(home: &Path, settings: &Settings, name: &str, progress: crate::cache::Progress) -> Result<Share, String> {
-    if !valid_name(name) || !home.join("www").join(name).is_dir() {
+    if !valid_name(name) || !www_dir(home).join(name).is_dir() {
         return Err(t!("Unknown project."));
     }
     let exe = cloudflared(home, progress)?;
