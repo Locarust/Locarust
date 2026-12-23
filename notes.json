@@ -1,4 +1,16 @@
 {
+  "0.12.0": {
+    "en": [
+      { "title": "Server compatibility", "text": "Project settings → Check → Server compatibility: compares this computer with the live server of the saved server profile. PHP version, what composer.json asks of the server (php, ext-*), extensions the local PHP lacks and folder permissions (storage, bootstrap/cache, wp-content/uploads…). Read from the server… now also reports the folder permissions, so read the profile again." },
+      { "title": "Database password per project", "text": "Project settings → Database password: Set password (or Generate) gives the site its own database user with rights on its database only, or changes that user's password. The project's .env or wp-config.php can be updated in the same step." },
+      { "title": "Projects folder", "text": "Settings → Projects folder: keep your projects in any folder (for example D:\\Sites) instead of www inside Locarust. Existing projects are not moved." }
+    ],
+    "tr": [
+      { "title": "Sunucu uyumluluğu", "text": "Proje ayarları → Kontrol → Sunucu uyumluluğu: bu bilgisayarı kayıtlı sunucu profilindeki canlı sunucuyla karşılaştırır. PHP sürümü, composer.json'un sunucudan istedikleri (php, ext-*), yerel PHP'de olmayan eklentiler ve klasör izinleri (storage, bootstrap/cache, wp-content/uploads…). Sunucudan oku… artık klasör izinlerini de bildirir; profili yeniden okuyun." },
+      { "title": "Proje başına veritabanı parolası", "text": "Proje ayarları → Veritabanı parolası: Parolayı uygula (ya da Oluştur) siteye yalnızca kendi veritabanında yetkili bir veritabanı kullanıcısı verir ya da o kullanıcının parolasını değiştirir. Projenin .env veya wp-config.php dosyası aynı adımda güncellenebilir." },
+      { "title": "Projeler klasörü", "text": "Ayarlar → Projeler klasörü: projelerinizi Locarust içindeki www yerine istediğiniz klasörde tutun (örneğin D:\\Sites). Mevcut projeler taşınmaz." }
+    ]
+  },
   "0.11.0": {
     "en": [
       { "title": "Linux check", "text": "Project settings → Check → Linux check: finds file and table names whose letter case differs from the code (Logo.png vs logo.png). Windows does not mind, a Linux server does." },
