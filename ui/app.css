@@ -644,7 +644,7 @@ legend { padding: 0; margin-bottom: 8px; font-size: 13px; font-weight: 650; }
 .doctor-ok { color: var(--muted); }
 .project-panel [data-doctor-line] { flex-wrap: wrap; }
 .doctor-more { display: inline-flex; gap: 4px; margin-left: auto; }
-.linux-list { flex-basis: 100%; padding-left: 104px; }
+.report-linux, .report-compat { flex-basis: 100%; padding-left: 104px; }
 .doctor-list li.ok::before { background: var(--lamp); }
 .project-panel [data-doctor-line] { align-items: flex-start; }
 .project-panel [data-doctor-line] .panel-title { padding-top: 6px; }

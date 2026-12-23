@@ -266,8 +266,10 @@ function toggleProjectSettings(button, name) {
       const result = await run(event.submitter, "set_server_profile", { name, text: event.target.elements.profile.value });
       if (result.restart) await run(null, "restart", {}, t("Restarting with the server profile…"));
       const done = event.target.elements.profile.value.trim() ? t("{name} now runs with its server profile.", { name }) : t("{name} runs with the default PHP settings again.", { name });
-      if (result.missing.length) say(`${done} ${t("Not available in this PHP: {list}.", { list: result.missing.join(", ") })}`, "error");
-      else say(done, "ok");
+      const warnings = [];
+      if (result.phpMissing) warnings.push(t("PHP {version} is not installed: add it under Components, or remove the php line.", { version: result.phpMissing }));
+      if (result.missing.length) warnings.push(t("Not available in this PHP: {list}.", { list: result.missing.join(", ") }));
+      say([done, ...warnings].join(" "), warnings.length ? "error" : "ok");
     } catch { /* message shown */ }
   });
   row.nextElementSibling.querySelector("[data-package-form]").addEventListener("submit", async (event) => {
@@ -307,7 +309,8 @@ async function renderDoctor(line, name) {
   let list;
   try { list = await invoke("project_doctor", { name }); } catch (e) { line.innerHTML = `${title}<span class="hint">${esc(String(e))}</span>`; return; }
   const again = `<span class="doctor-more"><button class="btn btn-quiet btn-small" type="button" data-doctor-again="${esc(name)}">${esc(t("Check again"))}</button>
-    <button class="btn btn-quiet btn-small" type="button" data-linux-check="${esc(name)}" title="${esc(t("File names and table names whose letter case differs: works on Windows, breaks on a Linux server"))}">${esc(t("Linux check"))}</button></span>`;
+    <button class="btn btn-quiet btn-small" type="button" data-linux-check="${esc(name)}" title="${esc(t("File names and table names whose letter case differs: works on Windows, breaks on a Linux server"))}">${esc(t("Linux check"))}</button>
+    <button class="btn btn-quiet btn-small" type="button" data-compat-check="${esc(name)}" title="${esc(t("PHP version, extensions and folder permissions compared with the live server's profile"))}">${esc(t("Server compatibility"))}</button></span>`;
   if (!list.length) {
     line.innerHTML = `${title}<span class="doctor-ok">${esc(t("No problems found."))}</span>${again}`;
     return;
@@ -316,16 +319,28 @@ async function renderDoctor(line, name) {
     ? `<button class="btn btn-small" type="button" data-doctor-fix="${esc(name)}"${p.action ? ` data-fix-action="${esc(p.action)}"` : ""}${p.command ? ` data-fix-command="${esc(p.command)}"` : ""}>${esc(p.label)}</button>` : ""}</li>`).join("")}</ul>${again}`;
 }
 
-/** Linux check: letter-case differences, listed under the doctor's line. */
-async function linuxCheck(el, name) {
+/** A report (Linux check, server compatibility) listed under the doctor's line; an empty one shows `none`. */
+function showReport(el, kind, list, none) {
   const line = el.closest("[data-doctor-line]");
-  const list = await run(el, "linux_check", { name }, t("Checking file and table names…"));
-  line.querySelector(".linux-list")?.remove();
+  line.querySelector(`.report-${kind}`)?.remove();
   const items = list.length
     ? list.map((p) => `<li><span>${esc(p.text)}</span></li>`).join("")
-    : `<li class="ok"><span>${esc(t("No letter-case differences: file and table names match as written."))}</span></li>`;
-  line.insertAdjacentHTML("beforeend", `<ul class="doctor-list linux-list">${items}</ul>`);
+    : `<li class="ok"><span>${esc(none)}</span></li>`;
+  line.insertAdjacentHTML("beforeend", `<ul class="doctor-list report-${kind}">${items}</ul>`);
+}
+
+/** Linux check: letter-case differences. */
+async function linuxCheck(el, name) {
+  const list = await run(el, "linux_check", { name }, t("Checking file and table names…"));
+  showReport(el, "linux", list, t("No letter-case differences: file and table names match as written."));
   say(list.length ? t("{count} letter-case differences found.", { count: list.length }) : t("No letter-case differences."), list.length ? "error" : "ok");
+}
+
+/** Server compatibility: this computer against the saved server profile. */
+async function compatCheck(el, name) {
+  const list = await run(el, "compat_report", { name });
+  showReport(el, "compat", list, t("No differences found: PHP version, extensions and folder permissions match the live server's profile."));
+  say(list.length ? t("{count} differences from the live server found.", { count: list.length }) : t("No differences from the live server."), list.length ? "error" : "ok");
 }
 
 async function doctorFix(el, name) {
@@ -561,6 +576,7 @@ document.addEventListener("click", async (event) => {
     else if (d.doctorFix) await doctorFix(el, d.doctorFix);
     else if (d.doctorAgain) await renderDoctor(el.closest("[data-doctor-line]"), d.doctorAgain);
     else if (d.linuxCheck) await linuxCheck(el, d.linuxCheck);
+    else if (d.compatCheck) await compatCheck(el, d.compatCheck);
     else if (d.action === "server-probe") { await run(el, "save_server_probe", {}); say(t("lr-probe.php is in the opened folder: upload it to the live site, open https://your-site/lr-probe.php once and paste the text into Server profile."), "ok"); }
     else if (d.unshare) { await run(el, "unshare_project", { name: d.unshare }); say(t("Sharing stopped."), "ok"); }
     else if (d.dbImport) {

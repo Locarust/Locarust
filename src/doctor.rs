@@ -136,6 +136,117 @@ pub fn linux_check(home: &Path, name: &str, db: Option<&Db>) -> Result<Vec<Value
         .collect())
 }
 
+/// The installed PHP folder for "8.2" (newest patch), if any.
+pub fn installed_php(home: &Path, minor: &str) -> Option<String> {
+    let version = |f: &String| crate::short_version(f);
+    let mut found: Vec<String> = versions(home, "php").into_iter().filter(|f| version(f).starts_with(&format!("{minor}."))).collect();
+    found.sort_by_key(|f| version(f).split('.').map(|p| p.parse::<u32>().unwrap_or(0)).collect::<Vec<_>>());
+    found.pop()
+}
+
+/// Extensions PHP has built in (`php -n -m`): always on, never in a DLL.
+fn builtin_extensions(php_dir: &Path) -> Vec<String> {
+    let out = hidden(&mut std::process::Command::new(php_dir.join("php.exe"))).args(["-n", "-m"]).output();
+    out.map(|o| String::from_utf8_lossy(&o.stdout).lines().filter(|l| !l.starts_with('[') && !l.trim().is_empty()).map(normalize_ext).collect())
+        .unwrap_or_default()
+}
+
+/// The profile's `extensions` line as a list.
+fn extension_list(list: &str) -> Vec<String> {
+    list.split([',', ' ']).map(normalize_ext).filter(|e| !e.is_empty()).collect()
+}
+
+/// Extensions of a server profile that the project's PHP has neither as a DLL nor built in.
+pub fn missing_extensions(home: &Path, settings: &Settings, project: &str, list: &str) -> Vec<String> {
+    let dir = home.join("bin/php").join(settings.php_for(project));
+    if !dir.is_dir() {
+        return Vec::new();
+    }
+    let mut here: Vec<String> = php_extensions(&dir, settings).into_iter().map(|(n, _)| n).collect();
+    here.extend(builtin_extensions(&dir));
+    extension_list(list).into_iter().filter(|e| !here.contains(e)).collect()
+}
+
+/// Folders PHP has to write to. The server probe (server-probe.php) checks the same names.
+pub const WRITABLE_DIRS: &[&str] =
+    &["storage", "bootstrap/cache", "wp-content/uploads", "wp-content/cache", "var", "cache", "uploads", "runtime", "writable", "public/uploads"];
+
+/// Extensions every PHP has built in (the probe leaves them out of its list).
+const SERVER_BUILTIN: &[&str] = &["core", "date", "filter", "hash", "json", "pcre", "random", "reflection", "spl", "standard"];
+
+fn minor(version: &str) -> String {
+    version.split('.').take(2).collect::<Vec<_>>().join(".")
+}
+
+/// Compatibility report: what differs between this computer and the live server whose profile was
+/// saved (PHP version, extensions, folder permissions), including what the project's composer.json
+/// asks of the server. An empty list means no difference was found.
+pub fn compat(home: &Path, settings: &Settings, name: &str) -> Result<Vec<Value>, String> {
+    let dir = www_dir(home).join(name);
+    if !valid_name(name) || !dir.is_dir() {
+        return Err(t!("Unknown project."));
+    }
+    let Some(profile) = settings.server.get(name) else {
+        return Ok(vec![json!({ "text": t!("{name} has no server profile yet: use \"Read from the server…\", upload lr-probe.php to the live site, paste the text it shows into Server profile and save. Then check again.", name = name) })]);
+    };
+    let mut out: Vec<String> = Vec::new();
+    let local = minor(&crate::short_version(settings.php_for(name)));
+    let server_php = profile.get("php").cloned().unwrap_or_default();
+    if !server_php.is_empty() && server_php != local {
+        let hint = if installed_php(home, &server_php).is_some() { t!("Switch this project to it in its PHP selector.") } else { t!("Add it under Components, then switch this project to it.") };
+        out.push(t!("The live server runs PHP {server}, this project runs PHP {local} here. {hint}", server = server_php, local = local, hint = hint));
+    }
+    let server_extensions = profile.get("extensions").map(|l| extension_list(l));
+    if let Ok(composer) = serde_json::from_str::<Value>(&fs::read_to_string(dir.join("composer.json")).unwrap_or_default()) {
+        let require = composer["require"].as_object().cloned().unwrap_or_default();
+        // The probe knows major.minor, and the full version when it could read it.
+        let known = profile.get("php_version").cloned().unwrap_or_else(|| server_php.clone());
+        let assumed = if known.matches('.').count() >= 2 { known.clone() } else { format!("{known}.999") };
+        if let Some(constraint) = require.get("php").and_then(Value::as_str).filter(|_| !known.is_empty()) {
+            if !php_satisfies(constraint, &assumed) {
+                out.push(t!("composer.json requires PHP {constraint}, the live server runs {version}.", constraint = constraint, version = known));
+            }
+        }
+        if let Some(have) = &server_extensions {
+            let need: Vec<String> = require
+                .keys()
+                .filter_map(|k| k.strip_prefix("ext-"))
+                .map(normalize_ext)
+                .filter(|e| !SERVER_BUILTIN.contains(&e.as_str()) && !have.contains(e))
+                .collect();
+            if !need.is_empty() {
+                out.push(t!("composer.json requires extensions the live server does not have: {list}.", list = need.join(", ")));
+            }
+        }
+    }
+    if let Some(list) = profile.get("extensions") {
+        let missing = missing_extensions(home, settings, name, list);
+        if !missing.is_empty() {
+            out.push(t!("The live server has {list}, which the PHP here does not: code that uses them cannot be tried on this computer.", list = missing.join(", ")));
+        }
+    }
+    let names = |key: &str| -> Vec<String> {
+        profile.get(key).map(|v| v.split(',').map(|d| d.trim().to_string()).filter(|d| !d.is_empty()).collect()).unwrap_or_default()
+    };
+    let (writable, readonly) = (names("writable"), names("readonly"));
+    let here: Vec<String> = WRITABLE_DIRS.iter().filter(|d| dir.join(d).is_dir() || docroot(&dir).join(d).is_dir()).map(|d| d.to_string()).collect();
+    if !profile.contains_key("writable") && !profile.contains_key("readonly") {
+        if !here.is_empty() {
+            out.push(t!("The saved profile has no folder permissions: read it from the server again (lr-probe.php was updated) to check {list}.", list = here.join(", ")));
+        }
+    } else {
+        let locked: Vec<&String> = here.iter().filter(|d| readonly.contains(d)).collect();
+        if !locked.is_empty() {
+            out.push(t!("PHP cannot write to {list} on the live server. Give the web server's user write access there (on Linux: chmod 775 and the right owner and group).", list = locked.iter().map(|d| d.as_str()).collect::<Vec<_>>().join(", ")));
+        }
+        let absent: Vec<&String> = here.iter().filter(|d| !writable.contains(d) && !readonly.contains(d)).collect();
+        if !absent.is_empty() {
+            out.push(t!("{list} exist here but were not found next to lr-probe.php on the live server: create them there and make them writable (chmod 775).", list = absent.iter().map(|d| d.as_str()).collect::<Vec<_>>().join(", ")));
+        }
+    }
+    Ok(out.into_iter().map(|text| json!({ "text": text })).collect())
+}
+
 /// What the doctor knows about the running state.
 pub struct Context<'a> {
     pub db: Option<&'a Db>,
@@ -301,6 +412,52 @@ mod tests {
         assert!(php_satisfies("8.2.*", "8.2.4"));
         assert!(!php_satisfies("8.2.*", "8.3.0"));
         assert!(php_satisfies("*", "8.3.0"));
+    }
+
+    #[test]
+    fn the_probe_checks_the_folders_the_report_knows() {
+        let probe = include_str!("server-probe.php");
+        for dir in WRITABLE_DIRS {
+            assert!(probe.contains(&format!("'{dir}'")), "{dir}");
+        }
+        for key in PROFILE_INFO {
+            assert!(probe.contains(&format!("'{key} = '")), "{key}");
+        }
+    }
+
+    #[test]
+    fn compares_with_the_live_server() {
+        let home = std::env::temp_dir().join(format!("locarust-compat-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&home);
+        let site = home.join("www/shop");
+        for dir in ["storage", "bootstrap/cache", "uploads"] {
+            fs::create_dir_all(site.join(dir)).unwrap();
+        }
+        fs::write(site.join("composer.json"), r#"{"require": {"php": "^8.3", "ext-intl": "*", "ext-mbstring": "*", "ext-json": "*", "laravel/framework": "^11"}}"#).unwrap();
+        let mut settings = Settings { php: "php-8.3.1-nts-Win32-vs16-x64".into(), ..Default::default() };
+        // No profile yet: one line that says how to get one.
+        let none = compat(&home, &settings, "shop").unwrap();
+        assert_eq!(none.len(), 1);
+        assert!(none[0]["text"].as_str().unwrap().contains("no server profile"));
+        let profile = [("php", "8.2"), ("php_version", "8.2.14"), ("extensions", "curl, mbstring"), ("writable", "storage"), ("readonly", "uploads")];
+        settings.server.insert("shop".into(), profile.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect());
+        let texts: Vec<String> = compat(&home, &settings, "shop").unwrap().iter().map(|v| v["text"].as_str().unwrap().to_string()).collect();
+        let all = texts.join("\n");
+        assert_eq!(texts.len(), 5, "{all}");
+        for part in ["runs PHP 8.2, this project runs PHP 8.3", "requires PHP ^8.3, the live server runs 8.2.14", "does not have: intl.", "cannot write to uploads", "bootstrap/cache exist here"] {
+            assert!(all.contains(part), "{part}\n{all}");
+        }
+        // The same server with PHP 8.3: only the extension and the folders remain.
+        settings.server.get_mut("shop").unwrap().extend([("php".to_string(), "8.3".to_string()), ("php_version".to_string(), "8.3.9".to_string())]);
+        assert_eq!(compat(&home, &settings, "shop").unwrap().len(), 3);
+        // A profile without folder data (made by an older probe) asks to read it again.
+        for key in ["writable", "readonly"] {
+            settings.server.get_mut("shop").unwrap().remove(key);
+        }
+        let all = compat(&home, &settings, "shop").unwrap().iter().map(|v| v["text"].to_string()).collect::<String>();
+        assert!(all.contains("no folder permissions"), "{all}");
+        assert!(compat(&home, &settings, "../x").is_err());
+        let _ = fs::remove_dir_all(&home);
     }
 
     #[test]

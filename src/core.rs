@@ -566,7 +566,13 @@ impl Settings {
     /// The pool a project runs in: its PHP version, or its own when it has a server profile.
     pub fn pool_id(&self, project: &str) -> String {
         let v = self.php_for(project);
-        if self.server.contains_key(project) { format!("{v}@{project}") } else { v.to_string() }
+        if self.own_pool(project) { format!("{v}@{project}") } else { v.to_string() }
+    }
+
+    /// Does the project's server profile change PHP itself (ini values, extensions)? A profile that only
+    /// records what the server is (version, folder permissions) needs no PHP pool of its own.
+    pub fn own_pool(&self, project: &str) -> bool {
+        self.server.get(project).is_some_and(|p| p.keys().any(|k| !PROFILE_INFO.contains(&k.as_str())))
     }
 
     /// Is this project served over HTTPS (everything, or just this one)?
@@ -1141,6 +1147,10 @@ pub fn pool_version(id: &str) -> &str {
     id.split('@').next().unwrap_or(id)
 }
 
+/// Profile lines that describe the live server and are not php.ini values: its PHP version
+/// (`php`, `php_version`) and the folders PHP can (`writable`) or cannot (`readonly`) write to.
+pub const PROFILE_INFO: &[&str] = &["php", "php_version", "writable", "readonly"];
+
 /// php.ini keys a server profile may set: Locarust's own paths stay as they are.
 const PROFILE_FIXED: &[&str] = &[
     "extension_dir", "error_log", "opcache.cache_id", "opcache.file_cache", "opcache.file_cache_fallback", "upload_tmp_dir",
@@ -1256,7 +1266,7 @@ session.save_path = "{temp}"
     ini.push_str(&custom);
     if let Some(profile) = profile {
         ini.push_str("\n; --- server profile (project settings) ---\n");
-        for (key, value) in profile.iter().filter(|(k, v)| *k != "extensions" && *k != "php" && valid_ini_pair(k, v)) {
+        for (key, value) in profile.iter().filter(|(k, v)| *k != "extensions" && !PROFILE_INFO.contains(&k.as_str()) && valid_ini_pair(k, v)) {
             ini.push_str(&format!("{key} = {}\n", ini_value(value)));
         }
     }
@@ -1797,6 +1807,17 @@ mod tests {
         ] {
             assert!(!valid_www(home, bad), "{bad}");
         }
+    }
+
+    #[test]
+    fn a_profile_that_only_describes_the_server_needs_no_pool() {
+        let mut s = Settings { php: "php-8.3.1".into(), ..Default::default() };
+        let profile = |pairs: &[(&str, &str)]| pairs.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect::<BTreeMap<_, _>>();
+        s.server.insert("shop".into(), profile(&[("php", "8.2"), ("php_version", "8.2.1"), ("writable", "storage"), ("readonly", "")]));
+        assert!(!s.own_pool("shop") && s.pool_id("shop") == "php-8.3.1");
+        s.server.get_mut("shop").unwrap().insert("memory_limit".into(), "128M".into());
+        assert!(s.own_pool("shop") && s.pool_id("shop") == "php-8.3.1@shop");
+        assert!(!s.own_pool("blog"));
     }
 
     #[test]
