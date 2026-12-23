@@ -107,7 +107,7 @@ impl Drop for TempDb<'_> {
 
 /// Builds the package; returns the zip and a one-line summary.
 pub fn build(home: &Path, settings: &Settings, name: &str, live_url: &str, db: Option<&Db>, progress: crate::cache::Progress) -> Result<(PathBuf, String), String> {
-    let dir = home.join("www").join(name);
+    let dir = www_dir(home).join(name);
     if !valid_name(name) || !dir.is_dir() {
         return Err(t!("Unknown project."));
     }
@@ -123,7 +123,7 @@ pub fn build(home: &Path, settings: &Settings, name: &str, live_url: &str, db: O
 }
 
 fn build_in(home: &Path, settings: &Settings, name: &str, live: &str, db: Option<&Db>, work: &Path, progress: crate::cache::Progress) -> Result<(PathBuf, String), String> {
-    let dir = home.join("www").join(name);
+    let dir = www_dir(home).join(name);
     let mut readme_db = t!("No database: the project has none, or MySQL/MariaDB is not running.");
     let mut has_db = false;
 
@@ -212,7 +212,7 @@ fn build_in(home: &Path, settings: &Settings, name: &str, live: &str, db: Option
     for skip in [".env", "locarust.txt"] {
         tar.args(["--exclude", &format!("{name}/{skip}")]);
     }
-    tar.arg("-C").arg(home.join("www")).arg(name).arg("-C").arg(work).arg("README.txt");
+    tar.arg("-C").arg(www_dir(home)).arg(name).arg("-C").arg(work).arg("README.txt");
     if has_db {
         tar.arg("database.sql");
     }

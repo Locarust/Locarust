@@ -102,7 +102,7 @@ fn log_tail(path: &Path) -> String {
 /// Runs `command` in the project folder and waits (up to 60 s) for the port it prints.
 /// `port` is the proxy port already set, passed as PORT (Next.js, Express and CRA honor it).
 pub fn start(home: &Path, settings: &Settings, name: &str, command: &str, port: Option<u16>) -> Result<DevServer, String> {
-    let dir = home.join("www").join(name);
+    let dir = www_dir(home).join(name);
     if !valid_name(name) || !dir.is_dir() {
         return Err(t!("Unknown project."));
     }

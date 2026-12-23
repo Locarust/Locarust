@@ -3,7 +3,7 @@
 //! Project backup:   backups/<project>_<time>.zip  -> <project>/... + database.sql (if any)
 //! Database backup:  backups/_databases_<time>.zip -> <db>.sql (one per database)
 
-use crate::core::{hidden, io, valid_name};
+use crate::core::{hidden, io, valid_name, www_dir};
 use crate::mysql::{db_name, Db};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -51,7 +51,7 @@ impl Drop for Scratch {
 
 /// Backs up the project folder and (when the server runs and it exists) the database of the same name.
 pub fn backup_project(home: &Path, name: &str, db: Option<&Db>) -> Result<PathBuf, String> {
-    let www = home.join("www");
+    let www = www_dir(home);
     if !valid_name(name) || !www.join(name).is_dir() {
         return Err(t!("Project {name} was not found.", name = name));
     }
@@ -167,7 +167,7 @@ pub fn restore(home: &Path, zip: &str, db: Option<&Db>) -> Result<String, String
         }
     }
     if let Some(p) = &project {
-        let dest = home.join("www").join(p);
+        let dest = www_dir(home).join(p);
         if dest.exists() {
             return Err(t!("{path} already exists and was not overwritten. Move or delete it first.", path = dest.display()));
         }

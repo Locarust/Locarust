@@ -117,7 +117,7 @@ pub fn local_tables(dir: &Path, db: Option<&Db>) -> Vec<String> {
 
 /// Linux check: references whose letter case differs from the disk or the database.
 pub fn linux_check(home: &Path, name: &str, db: Option<&Db>) -> Result<Vec<Value>, String> {
-    let dir = home.join("www").join(name);
+    let dir = www_dir(home).join(name);
     if !valid_name(name) || !dir.is_dir() {
         return Err(t!("Unknown project."));
     }
@@ -147,7 +147,7 @@ pub struct Context<'a> {
 /// Problems with the project, each with a fix the UI can run:
 /// `action` (hosts, env, db:<name>, dbport, php:<folder>, dev) or `command` (opens a console).
 pub fn check(home: &Path, settings: &Settings, name: &str, ctx: &Context) -> Vec<Value> {
-    let dir = home.join("www").join(name);
+    let dir = www_dir(home).join(name);
     let mut out = Vec::new();
     let mut add = |text: String, fix: Value| {
         let mut item = json!({ "text": text });
@@ -236,7 +236,7 @@ pub fn check(home: &Path, settings: &Settings, name: &str, ctx: &Context) -> Vec
 
 /// Fixes that run here (the rest reuse existing commands from the UI).
 pub fn fix(home: &Path, settings: &Settings, name: &str, action: &str, db: Option<&Db>) -> Result<String, String> {
-    let dir = home.join("www").join(name);
+    let dir = www_dir(home).join(name);
     if !valid_name(name) || !dir.is_dir() {
         return Err(t!("Unknown project."));
     }

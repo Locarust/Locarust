@@ -152,7 +152,7 @@ pub fn install(home: &Path, req: &Request, settings: &Settings, db: Option<&Db>,
     if !valid_name(&req.name) {
         return Err(t!("A project name may only contain lowercase letters (a-z), digits and hyphens."));
     }
-    let dir = home.join("www").join(&req.name);
+    let dir = www_dir(home).join(&req.name);
     if dir.exists() {
         return Err(t!("{path} already exists.", path = dir.display()));
     }
@@ -362,7 +362,7 @@ Host: {host}
                 let code: u16 = head.split_whitespace().nth(1).and_then(|c| c.parse().ok()).unwrap_or(0);
                 if (200..400).contains(&code) { Ok(()) } else { Err(format!("HTTP {code}: {}", head.lines().next().unwrap_or_default())) }
             });
-            let _ = fs::remove_dir_all(home.join("www").join(&req.name));
+            let _ = fs::remove_dir_all(www_dir(&home).join(&req.name));
             if let Some(db) = &db {
                 let _ = db.query(&format!("DROP DATABASE IF EXISTS `{}`", db_name(&req.name)));
             }

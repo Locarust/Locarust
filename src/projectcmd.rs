@@ -52,7 +52,7 @@ pub fn list(dir: &Path) -> Vec<(&'static str, String)> {
 /// Opens a console window in the project folder and runs `command` there.
 pub fn run(home: &Path, settings: &Settings, name: &str, command: &str) -> Result<(), String> {
     const CREATE_NEW_CONSOLE: u32 = 0x0000_0010;
-    let dir = home.join("www").join(name);
+    let dir = www_dir(home).join(name);
     if !valid_name(name) || !dir.is_dir() {
         return Err(t!("Unknown project."));
     }

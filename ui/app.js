@@ -445,6 +445,8 @@ async function refreshOverview() {
     for (const radio of form.web) radio.checked = radio.value === s.web;
     for (const key of "port db_port pg_port redis_port memcached_port mail_port smtp_port https_port php_port".split(" ")) form[key].value = s[key];
     form.autostart.checked = s.autostart;
+    form.www.value = s.www;
+    form.www.placeholder = overview.wwwDefault;
     form.tld.innerHTML = overview.tlds.map((x) => `<option value="${esc(x)}"${x === overview.tld ? " selected" : ""}>.${esc(x)}</option>`).join("");
   }
   $("s-logon").checked = overview.runAtLogon;
@@ -672,7 +674,7 @@ $("new-form").addEventListener("submit", async (event) => {
 $("settings").addEventListener("submit", async (event) => {
   event.preventDefault();
   const f = event.target.elements;
-  const settings = { web: f.web.value, autostart: f.autostart.checked, tld: f.tld.value };
+  const settings = { web: f.web.value, autostart: f.autostart.checked, tld: f.tld.value, www: f.www.value };
   const newSuffix = f.tld.value !== overview.tld;
   for (const key of "port db_port pg_port redis_port memcached_port mail_port smtp_port https_port php_port".split(" ")) settings[key] = Number(f[key].value);
   try {
@@ -685,6 +687,14 @@ $("settings").addEventListener("submit", async (event) => {
     }
     refreshOverview();
   } catch { /* message shown */ }
+});
+
+$("www-browse").addEventListener("click", async () => {
+  const input = $("settings").elements.www;
+  try {
+    const path = await invoke("pick_folder", { start: input.value.trim() || overview.wwwDefault, projects: true });
+    if (path) input.value = path;
+  } catch (e) { say(String(e), "error"); }
 });
 
 $("s-logon").addEventListener("change", async (event) => {

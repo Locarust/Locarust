@@ -354,6 +354,14 @@
         <p class="hint">Projects open at name.suffix. Changing it updates the hosts file (Windows asks once) and the certificates.</p>
       </fieldset>
       <fieldset>
+        <legend>Projects folder</legend>
+        <div class="row">
+          <input name="www" type="text" maxlength="240" spellcheck="false" autocomplete="off" aria-label="Projects folder" class="path-input">
+          <button class="btn btn-quiet" type="button" id="www-browse"><svg class="icon"><use href="#i-folder"/></svg>Choose folder…</button>
+        </div>
+        <p class="hint">Where your project folders live; every folder in it opens at its own address. Empty means the www folder inside Locarust. Projects already in the old folder stay there: move their folders to the new one yourself. Running services restart.</p>
+      </fieldset>
+      <fieldset>
         <legend>Startup</legend>
         <label class="check"><input name="autostart" type="checkbox"> Start the services when Locarust opens</label>
         <label class="check"><input id="s-logon" type="checkbox"> Start Locarust in the tray when Windows starts</label>

@@ -334,7 +334,7 @@ pub fn create(home: &Path, req: &Request, settings: &Settings, db: Option<&Db>, 
     if !crate::core::versions(home, "php").contains(&req.php) {
         return Err(t!("{folder} is not installed.", folder = req.php));
     }
-    let dir = home.join("www").join(&req.name);
+    let dir = www_dir(home).join(&req.name);
     if dir.exists() {
         return Err(t!("{path} already exists.", path = dir.display()));
     }
@@ -424,7 +424,7 @@ mod tests {
             };
             let steps = std::cell::Cell::new(0);
             let result = create(&home, &req, &s, db.as_ref(), &|_, _| steps.set(steps.get() + 1));
-            let _ = fs::remove_dir_all(home.join("www").join(&req.name));
+            let _ = fs::remove_dir_all(www_dir(&home).join(&req.name));
             if let Some(db) = &db {
                 let _ = db.query(&format!("DROP DATABASE IF EXISTS `{}`", db_name(&req.name)));
             }
