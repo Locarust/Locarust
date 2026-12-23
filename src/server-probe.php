@@ -13,6 +13,7 @@ $keys = [
 echo '; Locarust server profile: ', $_SERVER['HTTP_HOST'] ?? php_uname('n'), ', ', date('Y-m-d H:i'), "\n";
 echo '; ', php_uname('s'), ' ', php_uname('r'), ' / ', PHP_SAPI, "\n";
 echo 'php = ', PHP_MAJOR_VERSION, '.', PHP_MINOR_VERSION, "\n";
+echo 'php_version = ', PHP_VERSION, "\n";
 foreach ($keys as $key) {
     $value = ini_get($key);
     if ($value === false) continue;
@@ -25,4 +26,16 @@ $ext = array_map(fn($e) => $e === 'zend opcache' ? 'opcache' : $e, $ext);
 $ext = array_diff($ext, ['core', 'date', 'filter', 'hash', 'json', 'pcre', 'random', 'reflection', 'spl', 'standard', 'cgi-fcgi', 'apache2handler', 'fpm-fcgi', 'litespeed', 'cli']);
 sort($ext);
 echo 'extensions = ', implode(', ', $ext), "\n";
+// Folders PHP has to write to (next to the probe or one level up, e.g. when it sits in public/): can PHP write there?
+$rw = [];
+$ro = [];
+foreach (['storage', 'bootstrap/cache', 'wp-content/uploads', 'wp-content/cache', 'var', 'cache', 'uploads', 'runtime', 'writable', 'public/uploads'] as $dir) {
+    foreach ([__DIR__, dirname(__DIR__)] as $base) {
+        if (!is_dir($base . '/' . $dir)) continue;
+        if (is_writable($base . '/' . $dir)) $rw[] = $dir; else $ro[] = $dir;
+        break;
+    }
+}
+echo 'writable = ', implode(', ', $rw), "\n";
+echo 'readonly = ', implode(', ', $ro), "\n";
 @unlink(__FILE__);

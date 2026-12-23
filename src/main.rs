@@ -697,26 +697,24 @@ fn server_profile(state: tauri::State<'_, AppState>, name: String) -> Res<String
     }
     let s = state.lock().settings.clone();
     let Some(profile) = s.server.get(&name) else { return Ok(String::new()) };
-    // The PHP version is the project's own choice, shown as the profile's first line.
-    let version = short_version(s.php_for(&name));
-    let minor: Vec<&str> = version.split('.').take(2).collect();
-    let mut text = format!("php = {}\n", minor.join("."));
+    let mut text = String::new();
+    // A profile saved before the server's PHP was kept: the project's own version stands in.
+    if !profile.contains_key("php") {
+        let version = short_version(s.php_for(&name));
+        text = format!("php = {}\n", version.split('.').take(2).collect::<Vec<_>>().join("."));
+    }
     text.extend(profile.iter().map(|(k, v)| format!("{k} = {v}\n")));
     Ok(text)
 }
 
-/// The installed PHP folder for "8.2" (newest patch), if any.
-fn installed_php(home: &std::path::Path, minor: &str) -> Option<String> {
-    let mut found: Vec<String> = versions(home, "php").into_iter().filter(|f| short_version(f).starts_with(&format!("{minor}."))).collect();
-    found.sort_by_key(|f| short_version(f).split('.').map(|p| p.parse::<u32>().unwrap_or(0)).collect::<Vec<_>>());
-    found.pop()
-}
-
-/// Extensions PHP has built in (`php -n -m`): always on, never in a DLL.
-fn builtin_extensions(php_dir: &std::path::Path) -> Vec<String> {
-    let out = hidden(&mut std::process::Command::new(php_dir.join("php.exe"))).args(["-n", "-m"]).output();
-    out.map(|o| String::from_utf8_lossy(&o.stdout).lines().filter(|l| !l.starts_with('[') && !l.trim().is_empty()).map(normalize_ext).collect())
-        .unwrap_or_default()
+/// What differs between this computer and the live server of the project's saved profile.
+#[tauri::command]
+async fn compat_report(app: AppHandle, name: String) -> Res<Value> {
+    blocking(&app, move |state| {
+        let settings = state.lock().settings.clone();
+        Ok(Value::Array(doctor::compat(&state.home, &settings, &name)?))
+    })
+    .await
 }
 
 /// Writes the server probe (lr-probe.php) to the packages folder and opens it.
@@ -735,36 +733,39 @@ fn set_server_profile(state: tauri::State<'_, AppState>, name: String, text: Str
     if !valid_name(&name) || !www_dir(&state.home).join(&name).is_dir() {
         return Err(t!("Project {name} was not found.", name = name));
     }
-    let mut profile = parse_profile(&text)?;
+    let profile = parse_profile(&text)?;
     let mut settings = state.lock().settings.clone();
-    // `php = 8.2`: the project moves to the newest installed 8.2.
-    if let Some(minor) = profile.remove("php") {
-        let folder = installed_php(&state.home, &minor)
-            .ok_or_else(|| t!("PHP {version} is not installed: add it under Components, or remove the php line.", version = minor))?;
-        if folder == settings.php {
-            settings.project_php.remove(&name);
-        } else {
-            settings.project_php.insert(name.clone(), folder);
+    // `php = 8.2`: the project moves to the newest installed 8.2 (the line stays, it is what the
+    // compatibility report compares with). Not installed: the project keeps its PHP.
+    let mut php_missing = String::new();
+    if let Some(minor) = profile.get("php") {
+        match doctor::installed_php(&state.home, minor) {
+            Some(folder) if folder == settings.php => {
+                settings.project_php.remove(&name);
+            }
+            Some(folder) => {
+                settings.project_php.insert(name.clone(), folder);
+            }
+            None => php_missing = minor.clone(),
         }
     }
     // Extensions the server has that this PHP has neither as a DLL nor built in.
-    let mut missing = Vec::new();
-    if let Some(list) = profile.get("extensions") {
-        let dir = state.home.join("bin/php").join(settings.php_for(&name));
-        let mut here: Vec<String> = core::php_extensions(&dir, &settings).into_iter().map(|(n, _)| n).collect();
-        here.extend(builtin_extensions(&dir));
-        missing = list.split([',', ' ']).map(normalize_ext).filter(|e| !e.is_empty() && !here.contains(e)).collect();
-    }
+    let missing = profile.get("extensions").map(|list| doctor::missing_extensions(&state.home, &settings, &name, list)).unwrap_or_default();
     if profile.is_empty() {
         settings.server.remove(&name);
     } else {
-        settings.server.insert(name, profile);
+        settings.server.insert(name.clone(), profile);
     }
     settings.save(&state.home)?;
     let mut inner = state.lock();
-    let changed = settings != inner.settings;
+    // What PHP is started with: the project's version and the profile without the lines that only describe the server.
+    let effect = |s: &Settings| {
+        let values = s.server.get(&name).map(|p| p.iter().filter(|(k, _)| !PROFILE_INFO.contains(&k.as_str())).collect::<Vec<_>>());
+        (s.project_php.get(&name).cloned(), values.map(|v| v.into_iter().map(|(k, v)| (k.clone(), v.clone())).collect::<Vec<_>>()))
+    };
+    let changed = effect(&settings) != effect(&inner.settings);
     inner.settings = settings;
-    Ok(json!({ "restart": changed && inner.stack.is_some(), "missing": missing }))
+    Ok(json!({ "restart": changed && inner.stack.is_some(), "missing": missing, "phpMissing": php_missing }))
 }
 
 /// Runs a doctor fix that has no command of its own (.env, database, DB_PORT).
@@ -2285,7 +2286,7 @@ fn main() {
             languages, translations, set_language, conf, set_conf, delete_project, clear_cache, apps, new_password, install_app, save_credentials,
             port_doctor, logs, log_tail, save_cron,
             deploy_info, deploy_save, deploy_forget, deploy_status, deploy_publish, deploy_download, deploy_clone, open_db,
-            set_dbadmin, set_db_password, import_sources, import_scan, import_run, pick_folder, import_sql, share_project, unshare_project, start_dev, stop_dev, project_commands, run_project_command, project_doctor, doctor_fix, linux_check, hosting_package, server_profile, set_server_profile, save_server_probe, whats_new, notes_seen
+            set_dbadmin, set_db_password, import_sources, import_scan, import_run, pick_folder, import_sql, share_project, unshare_project, start_dev, stop_dev, project_commands, run_project_command, project_doctor, doctor_fix, linux_check, hosting_package, server_profile, set_server_profile, compat_report, save_server_probe, whats_new, notes_seen
         ])
         .on_window_event(|window, event| {
             // The close button hides to the tray; quitting is in the tray menu.
