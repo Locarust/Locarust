@@ -1,7 +1,7 @@
 //! MySQL / MariaDB: data folder, config, start, graceful stop, SQL and dumps.
 //! Both live under bin/mysql/<version>/; a folder named "mariadb-..." is MariaDB.
 
-use crate::core::{io, port_busy, service, slash, version_key, write};
+use crate::core::{io, port_busy, service, slash, valid_db_password, version_key, write};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
@@ -161,6 +161,33 @@ pub fn db_name(project: &str) -> String {
     project.replace('-', "_")
 }
 
+/// Where a project's own database account may sign in from.
+const USER_HOSTS: [&str; 3] = ["localhost", "127.0.0.1", "::1"];
+
+/// The account a project's site signs in with: named after its database. None for names the
+/// server keeps for itself (root, mysql.*, the system databases) and names over MySQL's 32 characters.
+pub fn project_user(database: &str) -> Option<&str> {
+    let reserved = database == "root" || database.starts_with("mysql") || database.starts_with("mariadb") || SYSTEM_DBS.contains(&database);
+    let plain = database.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_');
+    (!reserved && plain && !database.is_empty() && database.len() <= 32).then_some(database)
+}
+
+/// SQL that gives the project's account this password and all rights on its own database only.
+/// `user` passed project_user and `password` valid_db_password, so both are safe in the SQL.
+fn user_sql(user: &str, password: &str) -> String {
+    // In a database grant "_" is a wildcard: escape it so only this database matches.
+    let pattern = user.replace('_', "\\_");
+    USER_HOSTS
+        .iter()
+        .map(|host| {
+            format!(
+                "CREATE USER IF NOT EXISTS '{user}'@'{host}' IDENTIFIED BY '{password}'; ALTER USER '{user}'@'{host}' IDENTIFIED BY '{password}'; GRANT ALL PRIVILEGES ON `{pattern}`.* TO '{user}'@'{host}'; "
+            )
+        })
+        .chain(["FLUSH PRIVILEGES".to_string()])
+        .collect()
+}
+
 impl Db {
     fn client(&self, names: &[&str]) -> Command {
         let mut cmd = service(&tool(&self.dir, names));
@@ -184,6 +211,31 @@ impl Db {
             .chain(["FLUSH PRIVILEGES".to_string()])
             .collect();
         self.query(&sql).map(|_| ())
+    }
+
+    /// Creates the project's own database account (named like its database) or changes its
+    /// password. Returns the account name.
+    pub fn set_project_user(&self, database: &str, password: &str) -> Result<String, String> {
+        let user = project_user(database).ok_or_else(|| t!("This project cannot have its own database user: its name is reserved by the database server or longer than 32 characters."))?;
+        if password.is_empty() || !valid_db_password(password) {
+            return Err(t!("The password may not be empty or contain spaces, quotes, backslashes or |."));
+        }
+        self.run_sql(&user_sql(user, password))?;
+        Ok(user.to_string())
+    }
+
+    /// Has the project its own database account?
+    pub fn has_project_user(&self, database: &str) -> bool {
+        project_user(database)
+            .is_some_and(|u| self.query(&format!("SELECT COUNT(*) FROM mysql.user WHERE User = '{u}'")).is_ok_and(|n| n.trim() != "0"))
+    }
+
+    /// Removes the project's own database account (together with its database); nothing if it has none.
+    pub fn drop_project_user(&self, database: &str) {
+        if let Some(user) = project_user(database) {
+            let sql: String = USER_HOSTS.iter().map(|host| format!("DROP USER IF EXISTS '{user}'@'{host}'; ")).collect();
+            let _ = self.run_sql(&sql);
+        }
     }
 
     /// Signs in with the configured password; a data folder still without one (a newly used
@@ -364,6 +416,19 @@ pub(crate) fn pipe_sql(mut cmd: Command, sql: &str) -> Result<String, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn project_accounts() {
+        assert_eq!(project_user("my_blog"), Some("my_blog"));
+        for bad in ["root", "mysql", "mysql_tools", "mariadb_x", "sys", "information_schema", "", "Shop", "a-b", "abcdefghijklmnopqrstuvwxyz0123456"] {
+            assert!(project_user(bad).is_none(), "{bad}");
+        }
+        let sql = user_sql("my_blog", "s3cret");
+        // `_` would match any character in a grant: it is escaped.
+        assert!(sql.contains("ON `my\\_blog`.* TO 'my_blog'@'127.0.0.1'"), "{sql}");
+        assert_eq!(sql.matches("CREATE USER IF NOT EXISTS").count(), 3);
+        assert!(sql.ends_with("FLUSH PRIVILEGES"));
+    }
 
     /// .sql as it is; a .zip with the dump in a subfolder and a .sql.gz come out as the same text.
     #[test]

@@ -225,6 +225,12 @@ function toggleProjectSettings(button, name) {
       ${p.proxy ? `<button class="btn btn-quiet" type="button" data-proxy-off="${esc(name)}">${esc(t("Back to PHP"))}</button>` : ""}
       <span class="hint">${esc(t("Send {host} to a dev server on this port (Vite, Node, Next.js…) instead of PHP; hot reload works.", { host: `${name}.${overview.tld}` }))}</span></form>
     <div class="panel-line" data-db-line><span class="panel-title">${esc(t("Database"))}</span><span class="hint">${esc(t("Loading…"))}</span></div>
+    <form class="panel-line" data-dbpass-form hidden><span class="panel-title">${esc(t("Database password"))}</span>
+      <input name="password" type="text" maxlength="64" autocomplete="off" spellcheck="false" class="cmd-input" placeholder="${esc(t("New password"))}" aria-label="${esc(t("New database password"))}" required>
+      <button class="btn btn-quiet" type="button" data-pass-generate>${esc(t("Generate"))}</button>
+      <label class="check"><input type="checkbox" name="files" checked> ${esc(t("Update .env / wp-config.php"))}</label>
+      <button class="btn" type="submit">${esc(t("Set password"))}</button>
+      <span class="hint">${esc(t("The site gets its own database user with this password and rights on this database only."))}</span></form>
     <div class="panel-line"><span class="panel-title">${esc(t("{server} config", { server: web }))}</span>
       <button class="btn" type="button" data-site-conf="${esc(name)}">${esc(t("Edit in Notepad"))}</button>
       <button class="btn" type="button" data-action="apply">${esc(t("Apply"))}</button>
@@ -239,6 +245,19 @@ function toggleProjectSettings(button, name) {
   renderProjectCommands(row.nextElementSibling.querySelector("[data-cmd-form]"), name);
   renderDoctor(row.nextElementSibling.querySelector("[data-doctor-line]"), name);
   button.setAttribute("aria-expanded", "true");
+  const passForm = row.nextElementSibling.querySelector("[data-dbpass-form]");
+  passForm.querySelector("[data-pass-generate]").addEventListener("click", () => {
+    const letters = "abcdefghijkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+    passForm.elements.password.value = Array.from(crypto.getRandomValues(new Uint32Array(20)), (n) => letters[n % letters.length]).join("");
+  });
+  passForm.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    try {
+      const msg = await run(event.submitter, "set_project_db_password", { name, password: passForm.elements.password.value.trim(), updateFiles: passForm.elements.files.checked });
+      say(msg, "ok");
+      renderProjectDb(passForm.previousElementSibling, name);
+    } catch { /* message shown */ }
+  });
   const profileForm = row.nextElementSibling.querySelector("[data-profile-form]");
   invoke("server_profile", { name }).then((text) => { profileForm.elements.profile.value = text; }).catch(() => {});
   profileForm.addEventListener("submit", async (event) => {
@@ -373,8 +392,12 @@ async function renderProjectDb(line, name) {
       line.innerHTML = `${title}<span class="hint">${esc(db.name)} · ${esc(t("the database cannot be seen while the services are off."))}</span>`;
       return;
     }
+    const passForm = line.nextElementSibling;
+    passForm.hidden = !db.exists || !db.canOwn;
+    const who = { user: db.user };
+    const login = db.own ? t("user {user} · own password", who) : db.rootPassword ? t("user {user} · root password", who) : t("user {user} · empty password", who);
     line.innerHTML = db.exists
-      ? `${title}<span><strong>${esc(db.name)}</strong> <span class="hint">${esc(db.engine)} · ${esc(db.server)} · ${esc(t("user {user} · empty password", { user: db.user }))}</span></span>
+      ? `${title}<span><strong>${esc(db.name)}</strong> <span class="hint">${esc(db.engine)} · ${esc(db.server)} · ${esc(login)}</span></span>
          <button class="btn" type="button" data-dbopen="${esc(name)}">${icon("database")}<span>${esc(t("Open the database"))}</span></button>
          <button class="btn btn-quiet" type="button" data-backup="${esc(name)}">${esc(t("Back up"))}</button>
          <button class="btn btn-quiet" type="button" data-db-import="${esc(name)}" title="${esc(t("Import a .sql, .sql.gz or .zip export (backs up first)"))}">${esc(t("Import SQL…"))}</button>

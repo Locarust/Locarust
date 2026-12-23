@@ -1403,9 +1403,12 @@ async fn project_db(app: AppHandle, name: String) -> Res<Value> {
             return Ok(json!({ "available": false, "name": mysql::db_name(&name) }));
         };
         let exists = db.databases()?.contains(&database);
+        // A project with its own account signs in with it; otherwise with root.
+        let own = exists && db.has_project_user(&database);
         Ok(json!({
             "available": true, "exists": exists, "name": database,
-            "server": format!("127.0.0.1:{}", settings.db_port), "user": "root",
+            "server": format!("127.0.0.1:{}", settings.db_port), "user": if own { database.as_str() } else { "root" },
+            "own": own, "rootPassword": !settings.db_password.is_empty(), "canOwn": mysql::project_user(&database).is_some(),
             "engine": if settings.mysql.starts_with("mariadb") { "MariaDB" } else { "MySQL" },
         }))
     })
@@ -1429,10 +1432,31 @@ async fn drop_project_db(app: AppHandle, name: String) -> Res<String> {
         let (db, database) = project_db_of(state, &name)?;
         let backup = backup::backup_database(&state.home, &db, &database)?;
         db.query(&format!("DROP DATABASE `{database}`"))?;
+        db.drop_project_user(&database);
         Ok(t!("{name} deleted (backed up first: {file}).", name = database, file = backup.file_name().unwrap_or_default().to_string_lossy()))
     })
     .await
     .inspect(|_| changed(&app))
+}
+
+/// Gives the project's database its own account (named like the database, rights on that
+/// database only) with this password, or changes the password of the account it has. The
+/// project's .env / wp-config.php follow when asked and when they name this database.
+#[tauri::command]
+async fn set_project_db_password(app: AppHandle, name: String, password: String, update_files: bool) -> Res<String> {
+    exclusive(&app, move |state| {
+        let (db, database) = project_db_of(state, &name)?;
+        if !db.databases()?.contains(&database) {
+            return Err(t!("{name} does not exist.", name = database));
+        }
+        let user = db.set_project_user(&database, &password)?;
+        let conf = import::db_config(&www_dir(&state.home).join(&name)).filter(|c| update_files && c.database == database);
+        Ok(match conf {
+            Some(conf) => t!("Database user {user} has the new password; {file} was updated.", user = user, file = import::set_login(&conf, &user, &password)?),
+            None => t!("Database user {user} has the new password. Use it in the project's settings (DB_USERNAME / DB_PASSWORD, wp-config.php…).", user = user),
+        })
+    })
+    .await
 }
 
 // ---------- editing config files in Notepad ----------
@@ -1712,6 +1736,7 @@ async fn delete_project(app: AppHandle, name: String, with_db: bool) -> Res<Stri
             let database = mysql::db_name(&name);
             if db.databases()?.contains(&database) {
                 db.query(&format!("DROP DATABASE `{database}`"))?;
+                db.drop_project_user(&database);
             }
         }
         for web in ["nginx", "apache"] {
@@ -2253,7 +2278,7 @@ fn main() {
         })
         .invoke_handler(tauri::generate_handler![
             services, service_action, start, stop, restart, overview, set_ssl, trust_ca, ssl_projects, set_project_ssl, set_project_proxy, renew_cert, project_db, create_project_db,
-            drop_project_db, edit_site_conf, reset_site_conf, apply_configs, edit_config, php_extensions,
+            drop_project_db, set_project_db_password, edit_site_conf, reset_site_conf, apply_configs, edit_config, php_extensions,
             set_php_extension, components, install_component, remove_component,
             refresh_catalog, set_service, save_profile, apply_profile, delete_profile, open_tool, set_path, save_settings, set_project_php, set_logon,
             quick_app, templates, template_versions, backup_project, backup_databases, restore, fix_hosts, open, check_update, install_update,

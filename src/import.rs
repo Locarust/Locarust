@@ -902,6 +902,34 @@ fn adjust_config(conf: &DbConf, target: &Target) -> Result<Vec<String>, String> 
     Ok(changes)
 }
 
+/// Points a project's config at another database account (user and password only; host, port and
+/// database stay). Returns the file that was changed.
+pub fn set_login(conf: &DbConf, user: &str, password: &str) -> Result<String, String> {
+    let old = read(&conf.file);
+    let text = match conf.kind {
+        ConfKind::Env => env_set(&env_set(&old, "DB_USERNAME", user), "DB_PASSWORD", password),
+        ConfKind::Ci4 => env_set(&env_set(&old, "database.default.username", user), "database.default.password", password),
+        ConfKind::EnvUrl => {
+            let url = env_get(&old, "DATABASE_URL").unwrap_or_default();
+            let (_, _, host, port, database) = parse_db_url(&url).ok_or_else(|| t!("DATABASE_URL could not be read."))?;
+            let scheme = url.split("://").next().unwrap_or("mysql");
+            let host = port.map_or(host.clone(), |p| format!("{host}:{p}"));
+            let mut new = format!("{scheme}://{}:{}@{host}/{}", percent_encode(user), percent_encode(password), percent_encode(&database));
+            if let Some((_, query)) = url.split_once('?') {
+                new.push('?');
+                new.push_str(query);
+            }
+            env_set(&old, "DATABASE_URL", &new)
+        }
+        ConfKind::Wordpress => define_set(&define_set(&old, "DB_USER", user), "DB_PASSWORD", password),
+        ConfKind::Joomla => prop_set(&prop_set(&old, "user", user), "password", password),
+    };
+    if text != old {
+        write(&conf.file, &text)?;
+    }
+    Ok(conf.file.file_name().unwrap_or_default().to_string_lossy().into_owned())
+}
+
 // ---------- the source database server ----------
 
 enum Conn {
@@ -2146,6 +2174,32 @@ mod tests {
         assert_eq!((hosts[0].root.as_str(), hosts[0].php.as_str()), ("c:/wamp64/www/old", "7.4.33"));
         let nginx = "server {\n    listen 8080;\n    server_name a.test *.a.test;\n    root \"C:/laragon/www/a/public\";\n}\n";
         assert_eq!(nginx_vhosts(nginx)[0].root, "C:/laragon/www/a/public");
+    }
+
+    #[test]
+    fn project_login_is_written_to_the_config() {
+        let dir = std::env::temp_dir().join(format!("locarust-login-test-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let write_login = |dir: &Path| {
+            let conf = db_config(dir).unwrap();
+            assert_eq!(set_login(&conf, "my_shop", "N3w$Pass").unwrap(), conf.file.file_name().unwrap().to_string_lossy());
+            let again = db_config(dir).unwrap();
+            assert_eq!((again.user.as_str(), again.password.as_str(), again.database.as_str()), ("my_shop", "N3w$Pass", conf.database.as_str()));
+            fs::read_to_string(&conf.file).unwrap()
+        };
+        fs::write(dir.join("wp-config.php"), "<?php\ndefine( 'DB_NAME', 'my_shop' );\ndefine( 'DB_USER', 'root' );\ndefine( 'DB_PASSWORD', '' );\ndefine( 'DB_HOST', 'localhost:3307' );\n").unwrap();
+        let text = write_login(&dir);
+        assert!(text.contains("'DB_HOST', 'localhost:3307'"), "{text}");
+        fs::remove_file(dir.join("wp-config.php")).unwrap();
+        fs::write(dir.join(".env"), "APP_NAME=x\nDB_DATABASE=my_shop\nDB_USERNAME=root\nDB_PASSWORD=\n").unwrap();
+        assert!(write_login(&dir).contains("APP_NAME=x\n"));
+        fs::write(dir.join(".env"), "DATABASE_URL=\"mysql://root:@127.0.0.1:3307/my_shop?serverVersion=8.4\"\n").unwrap();
+        assert!(write_login(&dir).contains("@127.0.0.1:3307/my_shop?serverVersion=8.4"));
+        fs::remove_file(dir.join(".env")).unwrap();
+        fs::write(dir.join("configuration.php"), "<?php\nclass JConfig {\n\tpublic $host = 'localhost';\n\tpublic $user = 'root';\n\tpublic $password = '';\n\tpublic $db = 'my_shop';\n}\n").unwrap();
+        write_login(&dir);
+        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]

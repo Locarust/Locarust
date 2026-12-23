@@ -26,6 +26,12 @@ DB_PASSWORD=
 
 A project's database has its name with `-` replaced by `_` (`my-shop` → `my_shop`). Create, back up or delete it in the project's settings row ([Projects](Projects#database)). Deleting always takes a backup first.
 
+### Database password of a project
+
+By default every project signs in as `root`. To give a site its own login, open its settings row, type a password (or **Generate** one) in **Database password** and press **Set password**. Locarust creates (or updates) the MySQL/MariaDB user named like the database (`my_shop`), with all rights on that database only, and, when **Update .env / wp-config.php** is ticked and the project's config names this database, writes the user and password there (`.env`, `DATABASE_URL`, `wp-config.php`, Joomla `configuration.php`, CodeIgniter 4). Press it again any time to change the password. Deleting the database removes the user too.
+
+Not offered for projects whose database name is reserved by the server (`root`, `mysql…`, `mariadb…`) or longer than 32 characters. Passwords may not contain spaces, quotes, backslashes or `|`.
+
 ## Managing databases
 
 - **Database manager:** choose phpMyAdmin, Adminer, HeidiSQL or DBeaver in **Components → Database manager** (or Settings). phpMyAdmin and Adminer are downloaded once and run at `localhost/phpmyadmin` / `localhost/adminer`, signed in automatically; HeidiSQL and DBeaver are used when installed on your computer. The database icon on the MySQL plate, on each project row and on the project's Database line opens it on that database.

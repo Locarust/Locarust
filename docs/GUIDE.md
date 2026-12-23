@@ -125,7 +125,7 @@ Each `etc\php\<version>.ini` starts from that PHP's `php.ini-development`, sets 
 | User | `root` | `postgres` |
 | Password | empty | none (trust, local only) |
 
-- A project's database has the project's name with `-` turned into `_` (`my-shop` → `my_shop`).
+- A project's database has the project's name with `-` turned into `_` (`my-shop` → `my_shop`). The project's settings row can give it its own user and password (user = database name, rights on that database only), see [Databases](wiki/Databases.md); it also updates `.env` / `wp-config.php` when they name that database.
 - MySQL/MariaDB data lives in `data\<engine>-<major.minor>`: upgrading 8.4.3 → 8.4.5 keeps the data, switching 8.0 ↔ 8.4 uses a separate folder (their files are not compatible).
 - Locarust never kills a database: it always asks for a clean shutdown first.
 
