@@ -3,6 +3,7 @@
 #[macro_use]
 mod i18n;
 mod apps;
+mod archive;
 mod backup;
 mod cache;
 mod casecheck;

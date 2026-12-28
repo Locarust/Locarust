@@ -280,3 +280,43 @@ mod tests {
         assert_eq!(super::port_owner(port), None);
     }
 }
+
+/// FILETIME ticks (100 ns since 1601) at the Unix epoch.
+const EPOCH_TICKS: u64 = 116_444_736_000_000_000;
+
+fn filetime(ticks: u64) -> windows_sys::Win32::Foundation::FILETIME {
+    windows_sys::Win32::Foundation::FILETIME { dwLowDateTime: ticks as u32, dwHighDateTime: (ticks >> 32) as u32 }
+}
+
+/// A file's time of last change as zip stores it: local [year, month, day, hour, minute, second].
+pub fn dos_time(meta: &std::fs::Metadata) -> [u16; 6] {
+    use std::os::windows::fs::MetadataExt;
+    use windows_sys::Win32::{Storage::FileSystem::FileTimeToLocalFileTime, System::Time::FileTimeToSystemTime};
+    let utc = filetime(meta.last_write_time());
+    let mut local = filetime(0);
+    let mut t: SYSTEMTIME = unsafe { std::mem::zeroed() };
+    unsafe {
+        FileTimeToLocalFileTime(&utc, &mut local);
+        FileTimeToSystemTime(&local, &mut t);
+    }
+    [t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute, t.wSecond]
+}
+
+pub fn from_dos_time([year, month, day, hour, minute, second]: [u16; 6]) -> Option<std::time::SystemTime> {
+    use windows_sys::Win32::{Storage::FileSystem::LocalFileTimeToFileTime, System::Time::SystemTimeToFileTime};
+    let t = SYSTEMTIME { wYear: year, wMonth: month, wDayOfWeek: 0, wDay: day, wHour: hour, wMinute: minute, wSecond: second, wMilliseconds: 0 };
+    let (mut local, mut utc) = (filetime(0), filetime(0));
+    if unsafe { SystemTimeToFileTime(&t, &mut local) == 0 || LocalFileTimeToFileTime(&local, &mut utc) == 0 } {
+        return None;
+    }
+    let ticks = (u64::from(utc.dwHighDateTime) << 32 | u64::from(utc.dwLowDateTime)).checked_sub(EPOCH_TICKS)?;
+    Some(std::time::UNIX_EPOCH + std::time::Duration::from_nanos(ticks * 100))
+}
+
+/// Text in the console's (OEM) code page: 857 on a Turkish Windows.
+pub fn oem_text(bytes: &[u8]) -> String {
+    use windows_sys::Win32::Globalization::{CP_OEMCP, MultiByteToWideChar};
+    let mut wide = vec![0u16; bytes.len()];
+    let n = unsafe { MultiByteToWideChar(CP_OEMCP, 0, bytes.as_ptr(), bytes.len() as i32, wide.as_mut_ptr(), wide.len() as i32) };
+    String::from_utf16_lossy(&wide[..n.max(0) as usize])
+}

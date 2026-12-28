@@ -1,34 +1,16 @@
-//! Backups: project files + database in one zip, written with the tar.exe that ships with Windows 10+.
+//! Backups: project files + database in one zip, (see archive.rs).
 //!
 //! Project backup:   backups/<project>_<time>.zip  -> <project>/... + database.sql (if any)
 //! Database backup:  backups/_databases_<time>.zip -> <db>.sql (one per database)
 
+use crate::archive::{self, collect};
 use crate::cache::Progress;
-use crate::core::{hidden, io, valid_name, www_dir};
+use crate::core::{io, valid_name, www_dir};
 use crate::mysql::{db_name, Db};
 use std::fs;
-use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
 
 const DB_FILE: &str = "database.sql";
-
-fn tar() -> Command {
-    // Git's GNU tar cannot write zip; pick Windows' own bsdtar explicitly.
-    let root = std::env::var_os("SystemRoot").unwrap_or_else(|| "C:\\Windows".into());
-    let mut cmd = Command::new(PathBuf::from(root).join("System32\\tar.exe"));
-    hidden(&mut cmd);
-    cmd
-}
-
-fn run(mut cmd: Command) -> Result<(), String> {
-    let out = cmd.output().map_err(|e| format!("tar.exe: {e}"))?;
-    if out.status.success() {
-        Ok(())
-    } else {
-        Err(format!("tar.exe: {}", String::from_utf8_lossy(&out.stderr).trim()))
-    }
-}
 
 pub fn backups_dir(home: &Path) -> PathBuf {
     home.join("backups")
@@ -51,42 +33,6 @@ impl Drop for Scratch {
     }
 }
 
-/// How many entries go into the zip (node_modules left out, like the archive).
-fn tree_count(path: &Path) -> u64 {
-    if !fs::symlink_metadata(path).is_ok_and(|m| m.is_dir()) {
-        return 1;
-    }
-    1 + fs::read_dir(path).into_iter().flatten().flatten().filter(|e| e.file_name() != "node_modules").map(|e| tree_count(&e.path())).sum::<u64>()
-}
-
-/// Runs `tar -v` and reports the share of entries it has reached: it names each one ("a <path>") on stderr.
-/// Only counted, not looked up: the names come in the ANSI code page, not UTF-8.
-// shortcut: by file count, so one huge file holds the bar still; weigh by size if that matters.
-fn run_counted(mut cmd: Command, total: u64, label: &str, progress: Progress) -> Result<(), String> {
-    let mut child = cmd.stderr(Stdio::piped()).spawn().map_err(|e| format!("tar.exe: {e}"))?;
-    let (mut done, mut shown, mut errors) = (0u64, u64::MAX, String::new());
-    for line in BufReader::new(child.stderr.take().expect("piped")).split(b'\n') {
-        let line = String::from_utf8_lossy(&line.map_err(|e| e.to_string())?).trim_end().to_string();
-        if !line.starts_with("a ") {
-            errors.push_str(&line);
-            errors.push('\n');
-            continue;
-        }
-        done += 1;
-        // 99 until tar has finished writing.
-        let pct = (done * 100 / total.max(1)).min(99);
-        if pct != shown {
-            shown = pct;
-            progress(Some(pct), label.to_string());
-        }
-    }
-    if child.wait().map_err(|e| e.to_string())?.success() {
-        Ok(())
-    } else {
-        Err(format!("tar.exe: {}", errors.trim()))
-    }
-}
-
 /// Backs up the project folder and (when the server runs and it exists) the database of the same name.
 pub fn backup_project(home: &Path, name: &str, db: Option<&Db>, progress: Progress) -> Result<PathBuf, String> {
     let www = www_dir(home);
@@ -98,25 +44,28 @@ pub fn backup_project(home: &Path, name: &str, db: Option<&Db>, progress: Progre
     let out = out_dir.join(format!("{name}_{}.zip", crate::win::stamp()));
     let scratch = Scratch::new(home, "backup")?;
 
-    let mut cmd = tar();
-    // node_modules can be reinstalled and would make the backup many times larger.
-    cmd.args(["-a", "-c", "-v", "-f"]).arg(&out).args(["--exclude", "node_modules", "-C"]).arg(&www).arg(name);
     progress(None, t!("Preparing the backup of {name}…", name = name));
-    let mut total = tree_count(&www.join(name));
+    let mut items = Vec::new();
+    // node_modules can be reinstalled and would make the backup many times larger.
+    collect(&www.join(name), name, &|entry| entry.ends_with("/node_modules"), &mut items)?;
     if let Some(db) = db {
         let database = db_name(name);
         if db.databases()?.contains(&database) {
             progress(None, t!("Exporting the database {name}…", name = database));
             db.dump(&database, &scratch.0.join(DB_FILE))?;
-            total += 1;
-            cmd.arg("-C").arg(&scratch.0).arg(DB_FILE);
+            collect(&scratch.0.join(DB_FILE), DB_FILE, &|_| false, &mut items)?;
         }
     }
-    if let Err(e) = run_counted(cmd, total, &t!("Compressing {name}…", name = name), progress) {
-        let _ = fs::remove_file(&out);
-        return Err(e);
-    }
+    archive::create(&out, &items, &t!("Compressing {name}…", name = name), progress)?;
     Ok(out)
+}
+
+fn zip_dumps(out: &Path, dir: &Path) -> Result<(), String> {
+    let mut items = Vec::new();
+    for entry in io(fs::read_dir(dir), dir)?.flatten() {
+        collect(&entry.path(), &entry.file_name().to_string_lossy(), &|_| false, &mut items)?;
+    }
+    archive::create(out, &items, "", &|_, _| {})
 }
 
 /// Puts every non-system database into one zip, one .sql file each.
@@ -132,9 +81,7 @@ pub fn backup_databases(home: &Path, db: &Db) -> Result<PathBuf, String> {
     let out_dir = backups_dir(home);
     io(fs::create_dir_all(&out_dir), &out_dir)?;
     let out = out_dir.join(format!("_databases_{}.zip", crate::win::stamp()));
-    let mut cmd = tar();
-    cmd.args(["-a", "-c", "-f"]).arg(&out).arg("-C").arg(&scratch.0).arg(".");
-    run(cmd)?;
+    zip_dumps(&out, &scratch.0)?;
     Ok(out)
 }
 
@@ -145,9 +92,7 @@ pub fn backup_database(home: &Path, db: &Db, name: &str) -> Result<PathBuf, Stri
     let out_dir = backups_dir(home);
     io(fs::create_dir_all(&out_dir), &out_dir)?;
     let out = out_dir.join(format!("_databases_{}.zip", crate::win::stamp()));
-    let mut cmd = tar();
-    cmd.args(["-a", "-c", "-f"]).arg(&out).arg("-C").arg(&scratch.0).arg(".");
-    run(cmd)?;
+    zip_dumps(&out, &scratch.0)?;
     Ok(out)
 }
 
@@ -173,9 +118,7 @@ pub fn restore(home: &Path, zip: &str, db: Option<&Db>) -> Result<String, String
         return Err(t!("{file} was not found.", file = zip));
     }
     let scratch = Scratch::new(home, "restore")?;
-    let mut cmd = tar();
-    cmd.arg("-x").arg("-f").arg(&file).arg("-C").arg(&scratch.0);
-    run(cmd)?;
+    archive::extract(&file, &scratch.0)?;
 
     let mut sql: Vec<PathBuf> = Vec::new();
     let mut project = None;
@@ -247,5 +190,45 @@ mod tests {
         println!("{seen:?}");
         assert!(seen.len() >= 2 && seen.windows(2).all(|w| w[0] <= w[1]) && *seen.last().unwrap() >= 75, "{seen:?}");
         std::fs::remove_dir_all(home).unwrap();
+    }
+
+    #[test]
+    fn any_file_name_survives_backup_and_restore() {
+        let home = std::env::temp_dir().join(format!("lr-names-test-{}", std::process::id()));
+        let site = home.join("www").join("site");
+        // An invisible private-use character and CJK crashed tar.exe.
+        let names = ["ölçü.txt", "Screenshot 4 \u{effa} Vegas.png", "\u{6587}\u{4ef6}/a.txt"];
+        for name in names {
+            let file = site.join(name);
+            std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+            std::fs::write(file, name).unwrap();
+        }
+        std::fs::create_dir_all(site.join("web/node_modules/x")).unwrap();
+        let modified = |p: &std::path::Path| p.metadata().unwrap().modified().unwrap();
+        let before = modified(&site.join(names[0]));
+        let out = super::backup_project(&home, "site", None, &|_, _| {}).unwrap();
+        std::fs::remove_dir_all(&site).unwrap();
+        super::restore(&home, out.file_name().unwrap().to_str().unwrap(), None).unwrap();
+        for name in names {
+            assert_eq!(std::fs::read_to_string(site.join(name)).unwrap(), name);
+        }
+        assert!(site.join("web").is_dir() && !site.join("web/node_modules").exists());
+        // Zip keeps times to two seconds.
+        let apart = before.duration_since(modified(&site.join(names[0]))).unwrap_or_default();
+        assert!(apart.as_secs() <= 2, "{apart:?}");
+        std::fs::remove_dir_all(home).unwrap();
+    }
+
+    #[test]
+    fn backups_made_by_tar_keep_their_names() {
+        let dir = std::env::temp_dir().join(format!("lr-oldzip-test-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("in")).unwrap();
+        std::fs::write(dir.join("in").join("ölçü.txt"), "x").unwrap();
+        let tar = crate::update::system32("tar.exe");
+        let made = std::process::Command::new(tar).args(["-a", "-c", "-f"]).arg(dir.join("old.zip")).arg("-C").arg(&dir).arg("in").status().unwrap();
+        assert!(made.success());
+        crate::archive::extract(&dir.join("old.zip"), &dir.join("out")).unwrap();
+        assert!(dir.join("out").join("in").join("ölçü.txt").is_file());
+        std::fs::remove_dir_all(dir).unwrap();
     }
 }

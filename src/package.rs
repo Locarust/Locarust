@@ -8,6 +8,7 @@
 //! no CREATE DATABASE/USE, DEFINER clauses or MySQL-8-only collations, so it imports into any
 //! hosting database. `.env`, `.git`, `node_modules` and locarust.txt stay out.
 
+use crate::archive::collect;
 use crate::core::*;
 use crate::mysql::Db;
 use std::fs;
@@ -204,23 +205,16 @@ fn build_in(home: &Path, settings: &Settings, name: &str, live: &str, db: Option
     let out_dir = packages_dir(home);
     io(fs::create_dir_all(&out_dir), &out_dir)?;
     let out = out_dir.join(format!("{name}_{}_hosting.zip", crate::win::stamp()));
-    let mut tar = std::process::Command::new(crate::update::system32("tar.exe"));
-    hidden(&mut tar);
-    tar.args(["-a", "-c", "-f"]).arg(&out);
     // node_modules and .git at any depth; .env and locarust.txt only at the top.
-    tar.args(["--exclude", "node_modules", "--exclude", ".git"]);
-    for skip in [".env", "locarust.txt"] {
-        tar.args(["--exclude", &format!("{name}/{skip}")]);
-    }
-    tar.arg("-C").arg(www_dir(home)).arg(name).arg("-C").arg(work).arg("README.txt");
+    let top = [format!("{name}/.env"), format!("{name}/locarust.txt")];
+    let skip = |entry: &str| entry.ends_with("/node_modules") || entry.ends_with("/.git") || top.iter().any(|t| t == entry);
+    let mut items = Vec::new();
+    collect(&dir, name, &skip, &mut items)?;
+    collect(&work.join("README.txt"), "README.txt", &|_| false, &mut items)?;
     if has_db {
-        tar.arg("database.sql");
+        collect(&work.join("database.sql"), "database.sql", &|_| false, &mut items)?;
     }
-    let done = tar.output().map_err(|e| format!("tar.exe: {e}"))?;
-    if !done.status.success() {
-        let _ = fs::remove_file(&out);
-        return Err(format!("tar.exe: {}", String::from_utf8_lossy(&done.stderr).trim()));
-    }
+    crate::archive::create(&out, &items, &t!("Packing the files…"), progress)?;
     let summary = if case.is_empty() {
         t!("Hosting package ready: {file}", file = out.file_name().unwrap_or_default().to_string_lossy())
     } else {
