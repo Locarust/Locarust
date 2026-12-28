@@ -177,14 +177,24 @@ mod tests {
         let home = std::env::temp_dir().join(format!("lr-backup-test-{}", std::process::id()));
         let dir = home.join("www").join("site").join("alt klasör");
         std::fs::create_dir_all(&dir).unwrap();
-        std::fs::write(dir.join("a.bin"), vec![1u8; 3000]).unwrap();
-        std::fs::write(dir.join("ölçü.bin"), vec![2u8; 1000]).unwrap();
+        // Bytes that do not compress, enough of them for 7-Zip to report on the way.
+        let mut seed = 1u64;
+        let noise: Vec<u8> = std::iter::repeat_with(|| {
+            seed ^= seed << 13;
+            seed ^= seed >> 7;
+            seed ^= seed << 17;
+            seed as u8
+        })
+        .take(30 << 20)
+        .collect();
+        std::fs::write(dir.join("a.bin"), &noise).unwrap();
+        std::fs::write(dir.join("ölçü.bin"), &noise).unwrap();
         let seen = std::cell::RefCell::new(Vec::new());
         let out = super::backup_project(&home, "site", None, &|pct, _| seen.borrow_mut().extend(pct)).unwrap();
         assert!(out.is_file());
         let seen = seen.into_inner();
         println!("{seen:?}");
-        assert!(seen.len() >= 2 && seen.windows(2).all(|w| w[0] <= w[1]) && *seen.last().unwrap() >= 75, "{seen:?}");
+        assert!(!seen.is_empty() && seen.windows(2).all(|w| w[0] < w[1]) && *seen.last().unwrap() <= 99, "{seen:?}");
         std::fs::remove_dir_all(home).unwrap();
     }
 

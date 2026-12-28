@@ -112,7 +112,9 @@ pub fn create(home: &Path, out: &Path, root: &Path, names: &[PathBuf], excludes:
 pub fn extract(home: &Path, file: &Path, dest: &Path) -> Result<(), String> {
     let mut to = std::ffi::OsString::from("-o");
     to.push(dest);
-    let out = seven_zip(home)?.args(["x", "-bsp0"]).arg(to).arg("--").arg(file).output().map_err(|e| format!("7-Zip: {e}"))?;
+    // tar.exe wrote names in the OEM code page (857 on a Turkish Windows) without saying so.
+    let code_page = format!("-mcp={}", unsafe { windows_sys::Win32::Globalization::GetOEMCP() });
+    let out = seven_zip(home)?.args(["x", "-bsp0", &code_page]).arg(to).arg("--").arg(file).output().map_err(|e| format!("7-Zip: {e}"))?;
     if out.status.success() {
         Ok(())
     } else {
