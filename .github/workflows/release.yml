@@ -14,6 +14,9 @@ jobs:
   build:
     runs-on: windows-latest
     steps:
+      # Texts are compared with the files byte for byte: keep the LF line endings of the repository.
+      - run: git config --global core.autocrlf false
+
       - uses: actions/checkout@v4
 
       - uses: Swatinem/rust-cache@v2
