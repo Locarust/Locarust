@@ -444,6 +444,16 @@
   </span>
 </footer>
 
+<dialog id="msg-dialog" class="lang-dialog msg-dialog" aria-labelledby="msg-title">
+  <h2 id="msg-title"></h2>
+  <p id="msg-text"></p>
+  <div class="new-progress" id="msg-progress" hidden>
+    <progress id="msg-bar" max="100" aria-labelledby="msg-title"></progress>
+    <span><strong id="msg-pct"></strong> <span id="msg-step"></span></span>
+  </div>
+  <form method="dialog"><button class="btn" id="msg-close">OK</button></form>
+</dialog>
+
 <dialog id="app-dialog" class="lang-dialog creds-dialog" aria-labelledby="app-dialog-title">
   <h2 id="app-dialog-title"></h2>
   <dl id="app-creds" class="creds"></dl>

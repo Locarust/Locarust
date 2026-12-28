@@ -68,6 +68,12 @@ pub fn download(url: &str, out: &Path, label: &str, progress: Progress) -> Resul
     }
 }
 
+/// windows.php.net moves a release to archives/ as soon as a newer patch is out.
+fn archived(url: &str) -> Option<String> {
+    const BASE: &str = "https://windows.php.net/downloads/releases/";
+    url.strip_prefix(BASE).filter(|f| !f.starts_with("archives/")).map(|f| format!("{BASE}archives/{f}"))
+}
+
 /// cache/<name>, downloaded only when missing (or when it no longer matches `sha256`).
 pub fn fetch(home: &Path, url: &str, name: &str, sha256: Option<&str>, label: &str, progress: Progress) -> Result<PathBuf, String> {
     if name.is_empty() || name.contains(['/', '\\', ':']) || name.starts_with('.') {
@@ -86,7 +92,10 @@ pub fn fetch(home: &Path, url: &str, name: &str, sha256: Option<&str>, label: &s
     }
     io(fs::create_dir_all(dir(home)), &dir(home))?;
     let part = dir(home).join(format!("{name}.part"));
-    download(url, &part, label, progress)?;
+    download(url, &part, label, progress).or_else(|e| match archived(url) {
+        Some(old) => download(&old, &part, label, progress),
+        None => Err(e),
+    })?;
     if !matches(&part)? {
         let _ = fs::remove_file(&part);
         return Err(t!("The downloaded file does not match the catalog's checksum; not installed."));
@@ -103,6 +112,14 @@ pub fn file_name(url: &str) -> String {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn old_php_releases_are_looked_up_in_archives() {
+        let base = "https://windows.php.net/downloads/releases/";
+        assert_eq!(super::archived(&format!("{base}php-8.4.zip")), Some(format!("{base}archives/php-8.4.zip")));
+        assert_eq!(super::archived(&format!("{base}archives/php-8.4.zip")), None);
+        assert_eq!(super::archived("https://nginx.org/download/nginx.zip"), None);
+    }
+
     #[test]
     fn names_from_urls() {
         assert_eq!(super::file_name("https://x.org/a/php-8.4.zip?download=1"), "php-8.4.zip");

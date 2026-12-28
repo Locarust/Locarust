@@ -806,5 +806,13 @@
   "{server} did not start; trying recovery mode {level} on the copy…": "{server} başlamadı; kopya üzerinde {level}. kurtarma modu deneniyor…",
   "{source} in {path}: {projects} project folders, {servers} database servers.": "{path} içindeki {source}: {projects} proje klasörü, {servers} veritabanı sunucusu.",
   "{step} failed (logs\\quickapp.log):\n{output}": "{step} başarısız (logs\\quickapp.log):\n{output}",
-  "{what}: {source} in the source, {target} here": "{what}: kaynakta {source}, burada {target}"
+  "{what}: {source} in the source, {target} here": "{what}: kaynakta {source}, burada {target}",
+  "Error": "Hata",
+  "Information": "Bilgi",
+  "Please wait…": "Lütfen bekleyin…",
+  "Hide": "Gizle",
+  "OK": "Tamam",
+  "Preparing the backup of {name}…": "{name} yedeği hazırlanıyor…",
+  "Exporting the database {name}…": "{name} veritabanı dışa aktarılıyor…",
+  "Compressing {name}…": "{name} sıkıştırılıyor…"
 }

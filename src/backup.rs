@@ -3,11 +3,13 @@
 //! Project backup:   backups/<project>_<time>.zip  -> <project>/... + database.sql (if any)
 //! Database backup:  backups/_databases_<time>.zip -> <db>.sql (one per database)
 
+use crate::cache::Progress;
 use crate::core::{hidden, io, valid_name, www_dir};
 use crate::mysql::{db_name, Db};
 use std::fs;
+use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::{Command, Stdio};
 
 const DB_FILE: &str = "database.sql";
 
@@ -49,8 +51,44 @@ impl Drop for Scratch {
     }
 }
 
+/// Size of what goes into the zip (node_modules left out, like the archive).
+fn tree_size(path: &Path) -> u64 {
+    let Ok(meta) = fs::symlink_metadata(path) else { return 0 };
+    if !meta.is_dir() {
+        return meta.len();
+    }
+    fs::read_dir(path).into_iter().flatten().flatten().filter(|e| e.file_name() != "node_modules").map(|e| tree_size(&e.path())).sum()
+}
+
+/// Runs `tar -v` and reports the share of bytes it has reached: it names each file ("a <path>") on stderr.
+// shortcut: moves per file, so one huge file holds the bar still; watch the zip's size if that matters.
+fn run_counted(mut cmd: Command, root: &dyn Fn(&str) -> PathBuf, total: u64, label: &str, progress: Progress) -> Result<(), String> {
+    let mut child = cmd.stderr(Stdio::piped()).spawn().map_err(|e| format!("tar.exe: {e}"))?;
+    let (mut done, mut shown, mut errors) = (0u64, u64::MAX, String::new());
+    for line in BufReader::new(child.stderr.take().expect("piped")).split(b'\n') {
+        let line = String::from_utf8_lossy(&line.map_err(|e| e.to_string())?).trim_end().to_string();
+        let Some(file) = line.strip_prefix("a ") else {
+            errors.push_str(&line);
+            errors.push('\n');
+            continue;
+        };
+        done += fs::symlink_metadata(root(file).join(file)).ok().filter(|m| m.is_file()).map_or(0, |m| m.len());
+        // 99 until tar has finished writing.
+        let pct = (done * 100 / total.max(1)).min(99);
+        if pct != shown {
+            shown = pct;
+            progress(Some(pct), label.to_string());
+        }
+    }
+    if child.wait().map_err(|e| e.to_string())?.success() {
+        Ok(())
+    } else {
+        Err(format!("tar.exe: {}", errors.trim()))
+    }
+}
+
 /// Backs up the project folder and (when the server runs and it exists) the database of the same name.
-pub fn backup_project(home: &Path, name: &str, db: Option<&Db>) -> Result<PathBuf, String> {
+pub fn backup_project(home: &Path, name: &str, db: Option<&Db>, progress: Progress) -> Result<PathBuf, String> {
     let www = www_dir(home);
     if !valid_name(name) || !www.join(name).is_dir() {
         return Err(t!("Project {name} was not found.", name = name));
@@ -62,15 +100,21 @@ pub fn backup_project(home: &Path, name: &str, db: Option<&Db>) -> Result<PathBu
 
     let mut cmd = tar();
     // node_modules can be reinstalled and would make the backup many times larger.
-    cmd.args(["-a", "-c", "-f"]).arg(&out).args(["--exclude", "node_modules", "-C"]).arg(&www).arg(name);
+    cmd.args(["-a", "-c", "-v", "-f"]).arg(&out).args(["--exclude", "node_modules", "-C"]).arg(&www).arg(name);
+    progress(None, t!("Preparing the backup of {name}…", name = name));
+    let mut total = tree_size(&www.join(name));
     if let Some(db) = db {
         let database = db_name(name);
         if db.databases()?.contains(&database) {
+            progress(None, t!("Exporting the database {name}…", name = database));
             db.dump(&database, &scratch.0.join(DB_FILE))?;
+            total += tree_size(&scratch.0.join(DB_FILE));
             cmd.arg("-C").arg(&scratch.0).arg(DB_FILE);
         }
     }
-    if let Err(e) = run(cmd) {
+    // database.sql lives in the scratch folder, the project under www: tar names both relative to their -C.
+    let root = |file: &str| if file == DB_FILE { scratch.0.clone() } else { www.clone() };
+    if let Err(e) = run_counted(cmd, &root, total, &t!("Compressing {name}…", name = name), progress) {
         let _ = fs::remove_file(&out);
         return Err(e);
     }
@@ -187,4 +231,23 @@ pub fn restore(home: &Path, zip: &str, db: Option<&Db>) -> Result<String, String
         msg.push_str(&t!("Skipped because they already exist: {names}", names = skipped.join(", ")));
     }
     Ok(msg)
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn project_backup_reports_percent() {
+        let home = std::env::temp_dir().join(format!("lr-backup-test-{}", std::process::id()));
+        let dir = home.join("www").join("site").join("alt klasör");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("a.bin"), vec![1u8; 3000]).unwrap();
+        std::fs::write(dir.join("ölçü.bin"), vec![2u8; 1000]).unwrap();
+        let seen = std::cell::RefCell::new(Vec::new());
+        let out = super::backup_project(&home, "site", None, &|pct, _| seen.borrow_mut().extend(pct)).unwrap();
+        assert!(out.is_file());
+        let seen = seen.into_inner();
+        println!("{seen:?}");
+        assert!(seen.len() >= 2 && seen.windows(2).all(|w| w[0] <= w[1]) && *seen.last().unwrap() >= 75, "{seen:?}");
+        std::fs::remove_dir_all(home).unwrap();
+    }
 }

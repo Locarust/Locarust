@@ -58,16 +58,35 @@ const icon = (name) => `<svg class="icon" aria-hidden="true"><use href="#i-${nam
 let phase = "stopped";
 let overview = null;
 
+/** Every message is shown in a dialog (and kept in the status bar). No tone = a job is running. */
 function say(text, tone = "") {
   const el = $("message");
   el.textContent = text;
   el.dataset.tone = tone;
+  const dialog = $("msg-dialog");
+  dialog.dataset.tone = tone;
+  $("msg-title").textContent = tone === "error" ? t("Error") : tone === "ok" ? t("Information") : t("Please wait…");
+  $("msg-text").textContent = text;
+  $("msg-progress").hidden = tone !== "";
+  if (tone === "") showJobProgress(null);
+  $("msg-close").textContent = tone === "" ? t("Hide") : t("OK");
+  if (!dialog.open) dialog.showModal();
 }
+
+function showJobProgress(pct) {
+  if (pct === null || pct === undefined) $("msg-bar").removeAttribute("value");
+  else $("msg-bar").value = pct;
+  $("msg-pct").textContent = pct === null || pct === undefined ? "" : `${pct}%`;
+}
+listen("progress", (e) => {
+  showJobProgress(e.payload.pct);
+  $("msg-step").textContent = e.payload.text;
+});
 
 /** Runs a command with the button marked busy; writes the result to the status bar. */
 async function run(button, command, args, pending) {
   if (button) { button.disabled = true; button.setAttribute("aria-busy", "true"); }
-  if (pending) say(pending);
+  if (pending) { $("msg-step").textContent = ""; say(pending); }
   try {
     const result = await invoke(command, args);
     if (typeof result === "string") say(result, "ok");
@@ -76,6 +95,8 @@ async function run(button, command, args, pending) {
     say(String(e), "error");
     throw e;
   } finally {
+    // A job that ends without a message (cancelled, nothing to report) leaves no dialog behind.
+    if (pending && $("msg-dialog").dataset.tone === "") $("msg-dialog").close();
     if (button) { button.disabled = false; button.removeAttribute("aria-busy"); }
   }
 }
@@ -1626,8 +1647,8 @@ $("app-form").addEventListener("submit", async (event) => {
     $("app-links").innerHTML = `<button class="btn" type="button" data-url="${esc(c.adminUrl)}">${icon("external")}${esc(c.wizard ? t("Open the setup wizard") : t("Open the admin page"))}</button>
         <button class="btn btn-quiet" type="button" data-url="${esc(c.url)}">${esc(t("Open the site"))}</button>
         <button class="btn btn-quiet" type="button" data-folder="${esc(c.project)}">${icon("folder")}${esc(t("Open folder"))}</button>`;
+    $("msg-dialog").close();
     $("app-dialog").showModal();
-    say(t("{app} is installed", { app: c.app }), "ok");
     refreshOverview();
   } catch { /* message shown, the form stays open */ }
   finally {
@@ -1668,7 +1689,7 @@ $("update-btn").addEventListener("click", async (event) => {
   showUpdateStep("download", 0, t("Connecting to GitHub…"));
   dialog.showModal();
   try {
-    await run(event.currentTarget, "install_update", {});
+    await invoke("install_update");
   } catch (e) {
     dialog.dataset.failed = "true";
     $("update-text").textContent = String(e);

@@ -1,4 +1,16 @@
 {
+  "0.12.1": {
+    "en": [
+      { "title": "PHP downloads work again", "text": "Components: older PHP releases are fetched from php.net's archive, and the catalog has the latest PHP 8.5.14, 8.4.29, 8.3.38 and 8.2.37." },
+      { "title": "Messages in a window", "text": "Results and errors open in a window in the middle of the screen instead of only the bottom bar." },
+      { "title": "Backup progress", "text": "Backing up a project shows what is being done and a percentage bar." }
+    ],
+    "tr": [
+      { "title": "PHP indirme düzeldi", "text": "Bileşenler: eski PHP sürümleri php.net arşivinden indiriliyor; katalogda güncel PHP 8.5.14, 8.4.29, 8.3.38 ve 8.2.37 var." },
+      { "title": "Mesajlar pencerede", "text": "Sonuç ve hata mesajları yalnızca alt çubukta değil, ekranın ortasında bir pencerede açılıyor." },
+      { "title": "Yedekleme ilerlemesi", "text": "Proje yedeği alınırken yapılan işlem ve yüzde çubuğu gösteriliyor." }
+    ]
+  },
   "0.12.0": {
     "en": [
       { "title": "Server compatibility", "text": "Project settings → Check → Server compatibility: compares this computer with the live server of the saved server profile. PHP version, what composer.json asks of the server (php, ext-*), extensions the local PHP lacks and folder permissions (storage, bootstrap/cache, wp-content/uploads…). Read from the server… now also reports the folder permissions, so read the profile again." },

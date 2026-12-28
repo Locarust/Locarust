@@ -1,5 +1,5 @@
 {
-  "updated": "2026-12-01",
+  "updated": "2026-12-28",
   "components": [
     {
       "id": "nginx", "name": "Nginx", "kind": "web",
@@ -16,10 +16,10 @@
     {
       "id": "php", "name": "PHP", "kind": "php",
       "versions": [
-        { "version": "8.5.13", "folder": "php-8.5.13-nts-Win32-vs17-x64", "default": true, "url": "https://windows.php.net/downloads/releases/php-8.5.13-nts-Win32-vs17-x64.zip", "sha256": "4ae6c72bc0ca4f6b8f3e9b107874bae0135699f3aabe6c26a1f6103d040eea97" },
-        { "version": "8.4.28", "folder": "php-8.4.28-nts-Win32-vs17-x64", "url": "https://windows.php.net/downloads/releases/php-8.4.28-nts-Win32-vs17-x64.zip", "sha256": "c1f9280588b7b6ad7b518969022f0b0175f106fab9d0639ad0e4ce7cd47ac1ed" },
-        { "version": "8.3.37", "folder": "php-8.3.37-nts-Win32-vs16-x64", "url": "https://windows.php.net/downloads/releases/php-8.3.37-nts-Win32-vs16-x64.zip", "sha256": "38808a798485e1c0938dfcce7e942131415fc6c7834f83a5a85a4c4edb5539d6" },
-        { "version": "8.2.36", "folder": "php-8.2.36-nts-Win32-vs16-x64", "url": "https://windows.php.net/downloads/releases/php-8.2.36-nts-Win32-vs16-x64.zip", "sha256": "0b541b7e9db3c55b9324f3f1f30f084a340657d1b57ca4f7a3acaca6b2e8a799" },
+        { "version": "8.5.14", "folder": "php-8.5.14-nts-Win32-vs17-x64", "default": true, "url": "https://windows.php.net/downloads/releases/php-8.5.14-nts-Win32-vs17-x64.zip", "sha256": "4cebe0d74f4945e2713062466d5d7cd32c50868ea38bc5606fe95360d582d8ae" },
+        { "version": "8.4.29", "folder": "php-8.4.29-nts-Win32-vs17-x64", "url": "https://windows.php.net/downloads/releases/php-8.4.29-nts-Win32-vs17-x64.zip", "sha256": "ed349675f2a8d34dd19867285465ee594e24157c4969c1fe7538366892f0eaa6" },
+        { "version": "8.3.38", "folder": "php-8.3.38-nts-Win32-vs16-x64", "url": "https://windows.php.net/downloads/releases/php-8.3.38-nts-Win32-vs16-x64.zip", "sha256": "609140c75d5a7af995ab350be3f5a0013940b9c36bfb5d7396ce11c94a50ca03" },
+        { "version": "8.2.37", "folder": "php-8.2.37-nts-Win32-vs16-x64", "url": "https://windows.php.net/downloads/releases/php-8.2.37-nts-Win32-vs16-x64.zip", "sha256": "bd1a97d7330c7d4561a20cd632b8b52241570d63e191015451549062f724d4e7" },
         { "version": "8.1.34", "folder": "php-8.1.34-nts-Win32-vs16-x64", "url": "https://windows.php.net/downloads/releases/php-8.1.34-nts-Win32-vs16-x64.zip", "sha256": "9cfe246cb144076c16f5913a3ef88a474c3dd7e60f0f0c8bb95faf68674016cc" },
         { "version": "7.4.33", "folder": "php-7.4.33-nts-Win32-vc15-x64", "url": "https://windows.php.net/downloads/releases/php-7.4.33-nts-Win32-vc15-x64.zip", "sha256": "14ae3250d4447c8ccfc4c45a70d90adfbcd61e728d85f0be56a7ddf8f9c8aace" }
       ]
