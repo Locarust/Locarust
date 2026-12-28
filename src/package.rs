@@ -204,23 +204,13 @@ fn build_in(home: &Path, settings: &Settings, name: &str, live: &str, db: Option
     let out_dir = packages_dir(home);
     io(fs::create_dir_all(&out_dir), &out_dir)?;
     let out = out_dir.join(format!("{name}_{}_hosting.zip", crate::win::stamp()));
-    let mut tar = std::process::Command::new(crate::update::system32("tar.exe"));
-    hidden(&mut tar);
-    tar.args(["-a", "-c", "-f"]).arg(&out);
     // node_modules and .git at any depth; .env and locarust.txt only at the top.
-    tar.args(["--exclude", "node_modules", "--exclude", ".git"]);
-    for skip in [".env", "locarust.txt"] {
-        tar.args(["--exclude", &format!("{name}/{skip}")]);
-    }
-    tar.arg("-C").arg(www_dir(home)).arg(name).arg("-C").arg(work).arg("README.txt");
+    let excludes = ["-xr!node_modules".to_string(), "-xr!.git".to_string(), format!("-x!{name}\\.env"), format!("-x!{name}\\locarust.txt")];
+    let mut names = vec![PathBuf::from(name), work.join("README.txt")];
     if has_db {
-        tar.arg("database.sql");
+        names.push(work.join("database.sql"));
     }
-    let done = tar.output().map_err(|e| format!("tar.exe: {e}"))?;
-    if !done.status.success() {
-        let _ = fs::remove_file(&out);
-        return Err(format!("tar.exe: {}", String::from_utf8_lossy(&done.stderr).trim()));
-    }
+    crate::archive::create(home, &out, &www_dir(home), &names, &excludes, work, &t!("Packing the files…"), progress)?;
     let summary = if case.is_empty() {
         t!("Hosting package ready: {file}", file = out.file_name().unwrap_or_default().to_string_lossy())
     } else {

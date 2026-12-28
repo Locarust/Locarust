@@ -1,4 +1,12 @@
 {
+  "0.12.2": {
+    "en": [
+      { "title": "Backups with any file name", "text": "Backing up a project no longer fails with \"tar.exe:\" when a file name holds an unusual or invisible character. Restore and the hosting package were changed the same way; older backups still restore." }
+    ],
+    "tr": [
+      { "title": "Her dosya adıyla yedek", "text": "Bir dosya adında alışılmadık ya da görünmeyen bir karakter olduğunda proje yedeği artık \"tar.exe:\" hatası vermiyor. Geri yükleme ve hosting paketi de aynı şekilde düzeltildi; eski yedekler açılmaya devam ediyor." }
+    ]
+  },
   "0.12.1": {
     "en": [
       { "title": "PHP downloads work again", "text": "Components: older PHP releases are fetched from php.net's archive, and the catalog has the latest PHP 8.5.14, 8.4.29, 8.3.38 and 8.2.37." },
