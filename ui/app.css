@@ -510,6 +510,13 @@ legend { padding: 0; margin-bottom: 8px; font-size: 13px; font-weight: 650; }
 #cron-command { flex: 1; min-width: 220px; }
 .comp-updates { margin: 0 0 12px; }
 
+/* ---------- Message dialog ---------- */
+.msg-dialog { width: min(440px, 92vw); }
+.msg-dialog p { margin: 8px 0 0; max-height: 50vh; overflow: auto; overflow-wrap: anywhere; white-space: pre-wrap; user-select: text; }
+.msg-dialog[data-tone="error"] h2 { color: var(--red); }
+.msg-dialog .new-progress { margin-top: 12px; }
+.msg-dialog form { justify-items: end; }
+
 /* ---------- Update dialog ---------- */
 .update-dialog { width: min(440px, 92vw); }
 .update-dialog[open] { display: grid; gap: 14px; animation: update-in .25s ease-out; }

@@ -14,9 +14,15 @@ jobs:
   build:
     runs-on: windows-latest
     steps:
+      # Texts are compared with the files byte for byte: keep the LF line endings of the repository.
+      - run: git config --global core.autocrlf false
+
       - uses: actions/checkout@v4
 
       - uses: Swatinem/rust-cache@v2
+
+      - name: Tests
+        run: cargo test
 
       - name: Inno Setup
         run: choco install innosetup -y --no-progress
@@ -38,7 +44,9 @@ jobs:
           foreach ($i in $items) {
             $zip = Join-Path $env:RUNNER_TEMP "$($i.id).zip"
             $out = Join-Path $env:RUNNER_TEMP "unpack-$($i.id)"
-            Invoke-WebRequest $i.url -OutFile $zip -UseBasicParsing
+            # windows.php.net moves a release to archives/ once a newer patch is out.
+            try { Invoke-WebRequest $i.url -OutFile $zip -UseBasicParsing }
+            catch { Invoke-WebRequest $i.url.Replace('php.net/downloads/releases/', 'php.net/downloads/releases/archives/') -OutFile $zip -UseBasicParsing }
             $hash = (Get-FileHash $zip -Algorithm SHA256).Hash
             if ($hash -ne $i.sha256) { throw "$($i.id): SHA-256 mismatch ($hash)" }
             New-Item -ItemType Directory -Force $out | Out-Null

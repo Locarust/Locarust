@@ -1721,6 +1721,7 @@ async fn quick_app(app: AppHandle, template: String, name: String, version: Stri
 /// Also removes its database (when asked), PHP choice, web server override, certificate and hosts entry.
 #[tauri::command]
 async fn delete_project(app: AppHandle, name: String, with_db: bool) -> Res<String> {
+    let emitter = app.clone();
     exclusive(&app, move |state| {
         let dir = www_dir(&state.home).join(&name);
         if !valid_name(&name) || !dir.is_dir() {
@@ -1730,7 +1731,10 @@ async fn delete_project(app: AppHandle, name: String, with_db: bool) -> Res<Stri
         let dev = state.lock().devs.remove(&name);
         drop(dev);
         let db = state.db();
-        let backup = backup::backup_project(&state.home, &name, db.as_ref())?;
+        let progress = |pct: Option<u64>, text: String| {
+            let _ = emitter.emit("progress", json!({ "pct": pct, "text": text }));
+        };
+        let backup = backup::backup_project(&state.home, &name, db.as_ref(), &progress)?;
         std::fs::remove_dir_all(&dir).map_err(|e| t!("Could not delete {path}: {error}", path = dir.display(), error = e))?;
         deploy::forget(&state.home, &name);
         if let (true, Some(db)) = (with_db, &db) {
@@ -1899,9 +1903,13 @@ async fn stop_dev(app: AppHandle, name: String) -> Res<()> {
 
 #[tauri::command]
 async fn backup_project(app: AppHandle, name: String) -> Res<String> {
+    let emitter = app.clone();
     exclusive(&app, move |state| {
         let db = state.db();
-        let out = backup::backup_project(&state.home, &name, db.as_ref())?;
+        let progress = |pct: Option<u64>, text: String| {
+            let _ = emitter.emit("progress", json!({ "pct": pct, "text": text }));
+        };
+        let out = backup::backup_project(&state.home, &name, db.as_ref(), &progress)?;
         let file = out.file_name().unwrap_or_default().to_string_lossy().into_owned();
         Ok(match db {
             Some(_) => t!("Backup saved: {file}", file = file),

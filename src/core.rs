@@ -1922,7 +1922,7 @@ mod tests {
         db.create(&database).unwrap();
         db.query(&format!("CREATE TABLE `{database}`.t (x INT); INSERT INTO `{database}`.t VALUES (42)")).unwrap();
 
-        let zip = crate::backup::backup_project(&home, &name, Some(&db)).unwrap();
+        let zip = crate::backup::backup_project(&home, &name, Some(&db), &|_, _| {}).unwrap();
         fs::remove_dir_all(www_dir(&home).join(&name)).unwrap();
         db.query(&format!("DROP DATABASE `{database}`")).unwrap();
         let zip_name = zip.file_name().unwrap().to_string_lossy().into_owned();
