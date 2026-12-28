@@ -24,12 +24,6 @@ jobs:
       - name: Tests
         run: cargo test
 
-      # The lock file as resolved by this build, to commit after a dependency change.
-      - uses: actions/upload-artifact@v4
-        with:
-          name: cargo-lock
-          path: Cargo.lock
-
       - name: Inno Setup
         run: choco install innosetup -y --no-progress
 

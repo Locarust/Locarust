@@ -3,7 +3,7 @@
 //! Project backup:   backups/<project>_<time>.zip  -> <project>/... + database.sql (if any)
 //! Database backup:  backups/_databases_<time>.zip -> <db>.sql (one per database)
 
-use crate::archive::{self, collect};
+use crate::archive;
 use crate::cache::Progress;
 use crate::core::{io, valid_name, www_dir};
 use crate::mysql::{db_name, Db};
@@ -45,27 +45,23 @@ pub fn backup_project(home: &Path, name: &str, db: Option<&Db>, progress: Progre
     let scratch = Scratch::new(home, "backup")?;
 
     progress(None, t!("Preparing the backup of {name}…", name = name));
-    let mut items = Vec::new();
-    // node_modules can be reinstalled and would make the backup many times larger.
-    collect(&www.join(name), name, &|entry| entry.ends_with("/node_modules"), &mut items)?;
+    let mut names = vec![PathBuf::from(name)];
     if let Some(db) = db {
         let database = db_name(name);
         if db.databases()?.contains(&database) {
             progress(None, t!("Exporting the database {name}…", name = database));
             db.dump(&database, &scratch.0.join(DB_FILE))?;
-            collect(&scratch.0.join(DB_FILE), DB_FILE, &|_| false, &mut items)?;
+            names.push(scratch.0.join(DB_FILE));
         }
     }
-    archive::create(&out, &items, &t!("Compressing {name}…", name = name), progress)?;
+    // node_modules can be reinstalled and would make the backup many times larger.
+    let excludes = ["-xr!node_modules".to_string()];
+    archive::create(home, &out, &www, &names, &excludes, &scratch.0, &t!("Compressing {name}…", name = name), progress)?;
     Ok(out)
 }
 
-fn zip_dumps(out: &Path, dir: &Path) -> Result<(), String> {
-    let mut items = Vec::new();
-    for entry in io(fs::read_dir(dir), dir)?.flatten() {
-        collect(&entry.path(), &entry.file_name().to_string_lossy(), &|_| false, &mut items)?;
-    }
-    archive::create(out, &items, "", &|_, _| {})
+fn zip_dumps(home: &Path, out: &Path, dir: &Path) -> Result<(), String> {
+    archive::create(home, out, dir, &[PathBuf::from("*.sql")], &[], dir, "", &|_, _| {})
 }
 
 /// Puts every non-system database into one zip, one .sql file each.
@@ -81,7 +77,7 @@ pub fn backup_databases(home: &Path, db: &Db) -> Result<PathBuf, String> {
     let out_dir = backups_dir(home);
     io(fs::create_dir_all(&out_dir), &out_dir)?;
     let out = out_dir.join(format!("_databases_{}.zip", crate::win::stamp()));
-    zip_dumps(&out, &scratch.0)?;
+    zip_dumps(home, &out, &scratch.0)?;
     Ok(out)
 }
 
@@ -92,7 +88,7 @@ pub fn backup_database(home: &Path, db: &Db, name: &str) -> Result<PathBuf, Stri
     let out_dir = backups_dir(home);
     io(fs::create_dir_all(&out_dir), &out_dir)?;
     let out = out_dir.join(format!("_databases_{}.zip", crate::win::stamp()));
-    zip_dumps(&out, &scratch.0)?;
+    zip_dumps(home, &out, &scratch.0)?;
     Ok(out)
 }
 
@@ -118,7 +114,7 @@ pub fn restore(home: &Path, zip: &str, db: Option<&Db>) -> Result<String, String
         return Err(t!("{file} was not found.", file = zip));
     }
     let scratch = Scratch::new(home, "restore")?;
-    archive::extract(&file, &scratch.0)?;
+    archive::extract(home, &file, &scratch.0)?;
 
     let mut sql: Vec<PathBuf> = Vec::new();
     let mut project = None;
@@ -204,6 +200,9 @@ mod tests {
             std::fs::write(file, name).unwrap();
         }
         std::fs::create_dir_all(site.join("web/node_modules/x")).unwrap();
+        // A junction back to the project itself: left out, not followed for ever.
+        let junction = std::process::Command::new("cmd").args(["/C", "mklink", "/J"]).arg(site.join("web").join("loop")).arg(&site).status().unwrap();
+        assert!(junction.success());
         let modified = |p: &std::path::Path| p.metadata().unwrap().modified().unwrap();
         let before = modified(&site.join(names[0]));
         let out = super::backup_project(&home, "site", None, &|_, _| {}).unwrap();
@@ -212,8 +211,8 @@ mod tests {
         for name in names {
             assert_eq!(std::fs::read_to_string(site.join(name)).unwrap(), name);
         }
-        assert!(site.join("web").is_dir() && !site.join("web/node_modules").exists());
-        // Zip keeps times to two seconds.
+        assert!(site.join("web").is_dir() && !site.join("web/node_modules").exists() && !site.join("web/loop").exists());
+        // Times survive (to the two seconds a zip is sure to keep).
         let apart = before.duration_since(modified(&site.join(names[0]))).unwrap_or_default();
         assert!(apart.as_secs() <= 2, "{apart:?}");
         std::fs::remove_dir_all(home).unwrap();
@@ -227,7 +226,7 @@ mod tests {
         let tar = crate::update::system32("tar.exe");
         let made = std::process::Command::new(tar).args(["-a", "-c", "-f"]).arg(dir.join("old.zip")).arg("-C").arg(&dir).arg("in").status().unwrap();
         assert!(made.success());
-        crate::archive::extract(&dir.join("old.zip"), &dir.join("out")).unwrap();
+        crate::archive::extract(&dir, &dir.join("old.zip"), &dir.join("out")).unwrap();
         assert!(dir.join("out").join("in").join("ölçü.txt").is_file());
         std::fs::remove_dir_all(dir).unwrap();
     }

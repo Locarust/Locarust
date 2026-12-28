@@ -8,7 +8,6 @@
 //! no CREATE DATABASE/USE, DEFINER clauses or MySQL-8-only collations, so it imports into any
 //! hosting database. `.env`, `.git`, `node_modules` and locarust.txt stay out.
 
-use crate::archive::collect;
 use crate::core::*;
 use crate::mysql::Db;
 use std::fs;
@@ -206,15 +205,12 @@ fn build_in(home: &Path, settings: &Settings, name: &str, live: &str, db: Option
     io(fs::create_dir_all(&out_dir), &out_dir)?;
     let out = out_dir.join(format!("{name}_{}_hosting.zip", crate::win::stamp()));
     // node_modules and .git at any depth; .env and locarust.txt only at the top.
-    let top = [format!("{name}/.env"), format!("{name}/locarust.txt")];
-    let skip = |entry: &str| entry.ends_with("/node_modules") || entry.ends_with("/.git") || top.iter().any(|t| t == entry);
-    let mut items = Vec::new();
-    collect(&dir, name, &skip, &mut items)?;
-    collect(&work.join("README.txt"), "README.txt", &|_| false, &mut items)?;
+    let excludes = ["-xr!node_modules".to_string(), "-xr!.git".to_string(), format!("-x!{name}\\.env"), format!("-x!{name}\\locarust.txt")];
+    let mut names = vec![PathBuf::from(name), work.join("README.txt")];
     if has_db {
-        collect(&work.join("database.sql"), "database.sql", &|_| false, &mut items)?;
+        names.push(work.join("database.sql"));
     }
-    crate::archive::create(&out, &items, &t!("Packing the files…"), progress)?;
+    crate::archive::create(home, &out, &www_dir(home), &names, &excludes, work, &t!("Packing the files…"), progress)?;
     let summary = if case.is_empty() {
         t!("Hosting package ready: {file}", file = out.file_name().unwrap_or_default().to_string_lossy())
     } else {
