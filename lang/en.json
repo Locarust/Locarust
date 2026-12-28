@@ -1,5 +1,4 @@
 {
-  "_name": "English",
   "(.htaccess)": "(.htaccess)",
   "(empty)": "(empty)",
   "(saved)": "(saved)",
@@ -702,6 +701,7 @@
   "You can define any parameter the way you would in the config file itself.": "You can define any parameter the way you would in the config file itself.",
   "You have version {current}. Locarust checks GitHub when it starts and every hour.": "You have version {current}. Locarust checks GitHub when it starts and every hour.",
   "Your own config files": "Your own config files",
+  "_name": "English",
   "closest available": "closest available",
   "cloudflared is missing from the catalog.": "cloudflared is missing from the catalog.",
   "comez.dev": "comez.dev",
