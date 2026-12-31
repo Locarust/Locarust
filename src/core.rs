@@ -36,19 +36,21 @@ pub fn www_dir(home: impl AsRef<Path>) -> PathBuf {
     WWW.read().unwrap_or_else(|e| e.into_inner()).clone().unwrap_or_else(|| home.as_ref().join("www"))
 }
 
-/// A projects folder the user may choose: a Windows drive path (not a drive root), outside
+/// A projects folder the user may choose: a Windows drive or a folder on one, not containing or inside
 /// Locarust's own folder (its bin, etc, data... would turn into "projects"), and safe inside the
 /// quoted paths of nginx.conf / httpd.conf.
 pub fn valid_www(home: &Path, path: &str) -> bool {
     let norm = |p: &str| p.replace('/', "\\").trim_end_matches('\\').to_lowercase();
     let (p, h) = (norm(path), norm(&home.to_string_lossy()));
     let b = p.as_bytes();
-    b.len() > 3
+    path.len() > 2 // a bare "D:" means the current folder on D:, not its root
+        && b.len() >= 2
         && b.len() <= 240
         && b[0].is_ascii_alphabetic()
-        && p[1..].starts_with(":\\")
+        && b[1] == b':'
         && !b.iter().any(|c| *c < 32 || b"\"'<>|?*;{}$%^`".contains(c))
-        && p[3..].split('\\').all(|part| !part.is_empty() && part != "." && part != ".." && !part.ends_with(' '))
+        && (b.len() == 2
+            || b[2] == b'\\' && p[3..].split('\\').all(|part| !part.is_empty() && part != "." && part != ".." && !part.ends_with(' ')))
         && h != p
         && !h.starts_with(&format!("{p}\\"))
         && (!p.starts_with(&format!("{h}\\")) || p == format!("{h}\\www"))
@@ -1798,11 +1800,11 @@ mod tests {
     #[test]
     fn projects_folder_rules() {
         let home = Path::new("C:\\Locarust");
-        for ok in ["D:\\Sites", "d:/Sites/My Work", "E:\\a\\b\\", "C:\\Locarust\\www", "C:\\Users\\Ali\\Projects"] {
+        for ok in ["D:\\Sites", "d:/Sites/My Work", "E:\\a\\b\\", "D:\\", "d:/", "C:\\Locarust\\www", "C:\\Users\\Ali\\Projects"] {
             assert!(valid_www(home, ok), "{ok}");
         }
         for bad in [
-            "", "www", "D:", "D:\\", "\\\\server\\share", "D:\\Sites\\..\\x", "D:\\a\"b", "D:\\a;b", "D:\\a{b}", "D:\\a$b",
+            "", "www", "D:", "D:x", "\\\\server\\share", "D:\\Sites\\..\\x", "D:\\a\"b", "D:\\a;b", "D:\\a{b}", "D:\\a$b",
             "C:\\", "C:\\Locarust", "C:\\Locarust\\bin", "c:\\locarust\\data\\x", "D:\\x ",
         ] {
             assert!(!valid_www(home, bad), "{bad}");

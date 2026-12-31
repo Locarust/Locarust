@@ -367,10 +367,16 @@ fn save_settings(app: AppHandle, state: tauri::State<'_, AppState>, settings: Va
         let w = w.trim().replace('/', "\\");
         let w = w.trim_end_matches('\\');
         let default = state.home.join("www").to_string_lossy().to_lowercase();
-        new.www = if w.is_empty() || w.to_lowercase() == default { String::new() } else { w.to_string() };
+        new.www = if w.is_empty() || w.to_lowercase() == default {
+            String::new()
+        } else if w.ends_with(':') {
+            format!("{w}\\") // a whole drive keeps its backslash
+        } else {
+            w.to_string()
+        };
         if !new.www.is_empty() {
             if !valid_www(&state.home, &new.www) {
-                return Err(t!("Choose a folder on a drive, outside the Locarust folder (for example D:\\Sites)."));
+                return Err(t!("Choose a drive or folder that does not contain Locarust itself (for example D:\\ or D:\\Sites)."));
             }
             std::fs::create_dir_all(&new.www).map_err(|e| t!("Could not create {path}: {error}", path = new.www, error = e))?;
         }

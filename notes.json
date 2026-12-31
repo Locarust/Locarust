@@ -1,4 +1,12 @@
 {
+  "0.12.3": {
+    "en": [
+      { "title": "A whole drive as the projects folder", "text": "Settings → Projects folder now accepts a drive such as D:\\ when Locarust is not installed on that drive. Note: http://localhost then lists the whole drive on this computer (not on the network). Only folders named with lowercase letters, digits and hyphens open as projects." }
+    ],
+    "tr": [
+      { "title": "Projeler klasörü olarak bütün bir sürücü", "text": "Ayarlar → Projeler klasörü artık Locarust'ın kurulu olmadığı D:\\ gibi bir sürücüyü kabul ediyor. Dikkat: bu durumda http://localhost bu bilgisayarda (ağda değil) sürücünün tamamını listeler. Yalnızca adı küçük harf, rakam ve tireden oluşan klasörler proje olarak açılır." }
+    ]
+  },
   "0.12.2": {
     "en": [
       { "title": "Backups with any file name", "text": "Backing up a project no longer fails with \"tar.exe:\" when a file name holds an unusual or invisible character. Restore and the hosting package were changed the same way; older backups still restore." }

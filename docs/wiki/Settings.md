@@ -33,7 +33,7 @@ Change a port when another program already uses it. **Save** applies and restart
 
 By default projects live in `www` inside Locarust. **Settings → Projects folder** points Locarust at any other folder (for example `D:\Sites`): every folder in it is a project. Leave it empty for the default. Saving restarts the running services and the hosts file follows on the next start. Projects already in the old folder are not moved: move their folders yourself.
 
-The folder must be on a drive and outside the Locarust folder (its `bin`, `data`, `etc` would turn into projects).
+It can be a folder or a whole drive (`D:\`). It may not be inside the Locarust folder or contain it (its `bin`, `data`, `etc` would turn into projects or be readable through `localhost`). With a whole drive, `http://localhost` lists that drive (on this computer only).
 
 ## Port doctor
 
