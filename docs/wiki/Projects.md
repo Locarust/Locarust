@@ -2,6 +2,10 @@
 
 Every valid folder in `C:\Locarust\www` is a project and gets its own address. You can create projects from the window or simply copy a folder into `www`.
 
+## Favorites
+
+Press the star next to a project to keep it at the top of the list and of the tray's Sites menu.
+
 ## Names
 
 Lowercase letters (a-z), digits and hyphens, up to 63 characters, not starting or ending with a hyphen: `blog`, `my-shop`, `api2`.
