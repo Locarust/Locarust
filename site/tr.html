@@ -21,6 +21,7 @@
   <div class="wrap">
     <a class="brand" href="#"><img src="img/logo.png" alt="" width="30" height="28">Locarust</a>
     <nav aria-label="Bölümler">
+      <a href="#new">Yenilikler</a>
       <a href="#features">Özellikler</a>
       <a href="#tour">Tur</a>
       <a href="#howto">Nasıl yaparım?</a>
@@ -52,6 +53,23 @@
     </figure>
   </div>
 </div>
+
+<section id="new">
+  <div class="wrap">
+    <div class="section-head">
+      <p class="kicker">Yenilikler</p>
+      <h2>Locarust 0.13 ile gelenler</h2>
+      <p>Son eklenenler; birçoğu kullanıcılardan gelen istekler. Tüm sürümler <a href="https://github.com/Locarust/Locarust/releases">GitHub'da</a>.</p>
+    </div>
+    <div class="reasons">
+      <div class="reason"><h3>Favori projeler</h3><p>Bir projenin yanındaki yıldıza basın: listede ve tepsideki Siteler menüsünde en üstte durur.</p></div>
+      <div class="reason"><h3>Projeleriniz istediğiniz yerde</h3><p>Ayarlar → Projeler klasörü herhangi bir klasörü ya da Locarust'ın kurulu olmadığı <code>D:\</code> gibi bütün bir sürücüyü kabul eder. Bütün sürücü seçilince <code>http://localhost</code> bu bilgisayarda o sürücüyü listeler.</p></div>
+      <div class="reason"><h3>Yayınlamadan önce kontrol</h3><p>Projeyi canlı sunucunuzla karşılaştırın (PHP sürümü, eklentiler, klasör izinleri), Linux'a taşımadan önce büyük/küçük harf hatalarını bulun ve yüklemeye hazır hosting paketi alın.</p></div>
+      <div class="reason"><h3>Projeye özel veritabanı parolası</h3><p>Projeye kendi veritabanı kullanıcısını verin ve parolasını panelden değiştirin; <code>.env</code> ya da <code>wp-config.php</code> güncellenir.</p></div>
+      <div class="reason"><h3>Her dosya adıyla yedek</h3><p>Yedekler içindeki 7-Zip ile alınır; dosya adlarındaki alışılmadık karakterler artık yedeği durdurmaz.</p></div>
+    </div>
+  </div>
+</section>
 
 <section id="features">
   <div class="wrap">
@@ -359,6 +377,8 @@
         <tr><td>Uygulamamın gönderdiği e-postaları görmek</td><td>Bileşenler → Mailpit → İndir, sonra plakasındaki zarf simgesi</td></tr>
         <tr><td>Projeyi güvenle yedeklemek ya da silmek</td><td>Arşiv simgesi ya da proje ayarları → Projeyi sil (önce yedekler)</td></tr>
         <tr><td>Laragon ya da XAMPP ile yan yana çalıştırmak</td><td>Ayarlar → Portlar: Locarust'a boş portlar verin</td></tr>
+        <tr><td>Çalıştığım projeler en üstte dursun</td><td>Genel bakış → projenin yanındaki yıldız</td></tr>
+        <tr><td>Projelerimi başka bir sürücüde tutmak</td><td>Ayarlar → Projeler klasörü</td></tr>
       </tbody>
     </table>
   </div>
