@@ -1,4 +1,12 @@
 {
+  "0.13.0": {
+    "en": [
+      { "title": "Favorite projects", "text": "Press the star next to a project to keep it at the top of the list and of the tray's Sites menu." }
+    ],
+    "tr": [
+      { "title": "Favori projeler", "text": "Bir projenin yanındaki yıldıza basın: listede ve tepsideki Siteler menüsünde en üstte durur." }
+    ]
+  },
   "0.12.3": {
     "en": [
       { "title": "A whole drive as the projects folder", "text": "Settings → Projects folder now accepts a drive such as D:\\ when Locarust is not installed on that drive. Note: http://localhost then lists the whole drive on this computer (not on the network). Only folders named with lowercase letters, digits and hyphens open as projects." }

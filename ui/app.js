@@ -166,12 +166,14 @@ function renderProjects(list) {
       ${esc(t("Start with New project or put a folder in www; every folder opens at its own address."))}</td></tr>`;
     return;
   }
-  body.innerHTML = list.map((p) => `<tr>
-    <td><span class="p-name">${esc(p.name)}</span>
+  body.innerHTML = list.map((p) => {
+    const star = p.favorite ? t("Remove from favorites") : t("Add to favorites");
+    return `<tr>
+    <td><div class="p-cell"><button class="icon-btn fav" type="button" data-favorite="${esc(p.name)}" aria-pressed="${p.favorite}" title="${esc(star)}" aria-label="${esc(`${star}: ${p.name}`)}">${icon("star")}</button><div><span class="p-name">${esc(p.name)}</span>
       <span class="p-url" data-missing="${!p.hosts}">${p.hosts ? esc(p.url.replace(/^https?:\/\//, "").replace(/\/$/, "")) : esc(t("hosts entry missing"))}</span>
       ${p.share ? `<span class="p-share">${icon("globe")}<button class="link-btn" type="button" data-url="${esc(p.share)}" title="${esc(t("Open the shared address"))}">${esc(p.share.replace(/^https:\/\//, ""))}</button>
         <button class="icon-btn" type="button" data-copy="${esc(p.share)}" title="${esc(t("Copy"))}" aria-label="${esc(`${t("Copy")}: ${p.share}`)}">${icon("copy")}</button>
-        <button class="btn btn-quiet btn-small" type="button" data-unshare="${esc(p.name)}">${esc(t("Stop sharing"))}</button></span>` : ""}</td>
+        <button class="btn btn-quiet btn-small" type="button" data-unshare="${esc(p.name)}">${esc(t("Stop sharing"))}</button></span>` : ""}</div></div></td>
     <td><span class="stack-tag"${p.dev ? ` title="${esc(t("Dev server running"))}"` : ""}>${p.dev ? '<span class="dev-dot"></span>' : ""}${p.proxy ? esc(t("Proxy → :{port}", { port: p.proxy })) : esc(p.stack)}</span></td>
     <td class="num">${esc(p.php)}</td>
     <td class="num">${bytes(p.size)}</td>
@@ -188,7 +190,8 @@ function renderProjects(list) {
       <button class="icon-btn" type="button" data-backup="${esc(p.name)}" title="${esc(t("Back up (files + database)"))}" aria-label="${esc(`${t("Back up (files + database)")}: ${p.name}`)}">${icon("archive")}</button>
       <button class="icon-btn" type="button" data-settings="${esc(p.name)}" aria-expanded="false" title="${esc(t("Project settings"))}" aria-label="${esc(`${t("Project settings")}: ${p.name}`)}">${icon("settings")}</button>
     </div></td>
-  </tr>`).join("");
+  </tr>`;
+  }).join("");
   const reopen = openName && [...body.querySelectorAll("[data-settings]")].find((b) => b.dataset.settings === openName);
   if (reopen) toggleProjectSettings(reopen, openName);
 }
@@ -550,6 +553,12 @@ document.addEventListener("click", async (event) => {
       refreshServices();
     }
     else if (d.settings) toggleProjectSettings(el, d.settings);
+    else if (d.favorite) {
+      await run(el, "set_favorite", { name: d.favorite, on: el.getAttribute("aria-pressed") !== "true" });
+      await refreshOverview();
+      // The row moved and was redrawn: keep the keyboard on its star.
+      document.querySelector(`[data-favorite="${d.favorite}"]`)?.focus();
+    }
     else if (d.backup) { await run(el, "backup_project", { name: d.backup }, t("Backing up {name}…", { name: d.backup })); refreshOverview(); }
     else if (d.restore) { await run(el, "restore", { zip: d.restore }, t("Restoring…")); refreshOverview(); }
     else if (d.action === "backup-dbs") { await run(el, "backup_databases", {}, t("Backing up the databases…")); refreshOverview(); }

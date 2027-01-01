@@ -2,6 +2,10 @@
 
 `C:\Locarust\www` içindeki her geçerli klasör bir projedir ve kendi adresini alır. Projeyi pencereden oluşturabilir ya da bir klasörü `www` içine kopyalayabilirsiniz.
 
+## Favoriler
+
+Bir projenin yanındaki yıldıza basın: listede ve tepsideki Siteler menüsünde en üstte durur.
+
 ## Adlar
 
 Küçük harf (a-z), rakam ve tire; en fazla 63 karakter, tireyle başlamaz ve bitmez: `blog`, `magaza`, `api2`.

@@ -296,6 +296,8 @@ pub struct Settings {
     pub project_php: BTreeMap<String, String>,
     /// Projects served over HTTPS while the global switch (`ssl`) is off.
     pub ssl_projects: BTreeSet<String>,
+    /// Projects listed first (window and tray).
+    pub favorites: BTreeSet<String>,
     /// Projects whose address goes to a local dev server (Vite, Node...) instead of PHP: project -> port.
     pub proxy: BTreeMap<String, u16>,
     /// The command that starts a project's dev server, when it is not the package.json default.
@@ -430,6 +432,10 @@ impl Settings {
             .as_object()
             .map(|o| o.iter().filter(|(k, v)| valid_name(k) && v["ssl"].as_bool() == Some(true)).map(|(k, _)| k.clone()).collect())
             .unwrap_or_default();
+        s.favorites = json["projects"]
+            .as_object()
+            .map(|o| o.iter().filter(|(k, v)| valid_name(k) && v["favorite"].as_bool() == Some(true)).map(|(k, _)| k.clone()).collect())
+            .unwrap_or_default();
         s.proxy = json["projects"]
             .as_object()
             .map(|o| {
@@ -476,6 +482,11 @@ impl Settings {
         s
     }
 
+    /// Favorites first; each group keeps its order.
+    pub fn favorites_first(&self, names: &mut [String]) {
+        names.sort_by_key(|n| !self.favorites.contains(n));
+    }
+
     pub fn to_json(&self) -> serde_json::Value {
         let mut map = serde_json::Map::new();
         map.insert("lang".into(), self.lang.clone().into());
@@ -496,6 +507,9 @@ impl Settings {
         }
         for k in &self.ssl_projects {
             projects.entry(k.clone()).or_insert_with(|| serde_json::json!({}))["ssl"] = true.into();
+        }
+        for k in &self.favorites {
+            projects.entry(k.clone()).or_insert_with(|| serde_json::json!({}))["favorite"] = true.into();
         }
         for (k, port) in &self.proxy {
             projects.entry(k.clone()).or_insert_with(|| serde_json::json!({}))["proxy"] = (*port).into();
@@ -1778,6 +1792,22 @@ mod tests {
         assert_eq!(ini_value("exec,shell_exec"), "\"exec,shell_exec\"");
         assert_eq!(normalize_ext("Zend OPcache"), "opcache");
         assert_eq!(normalize_ext("php_pdo_mysql.dll"), "pdo_mysql");
+    }
+
+    #[test]
+    fn favorites_are_saved_and_listed_first() {
+        let dir = std::env::temp_dir().join(format!("locarust-favorite-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let mut s = Settings::load(&dir);
+        s.favorites.insert("shop".into());
+        s.ssl_projects.insert("shop".into());
+        s.save(&dir).unwrap();
+        let back = Settings::load(&dir);
+        fs::remove_dir_all(&dir).unwrap();
+        assert!(back.favorites.contains("shop") && back.ssl_projects.contains("shop"));
+        let mut names = ["api", "blog", "shop"].map(String::from);
+        back.favorites_first(&mut names);
+        assert_eq!(names, ["shop", "api", "blog"]);
     }
 
     #[test]

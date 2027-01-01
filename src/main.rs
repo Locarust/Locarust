@@ -267,7 +267,8 @@ async fn overview(app: AppHandle) -> Res<Value> {
             (inner.settings.clone(), inner.update.clone(), (shared, running))
         };
         let (shared, running) = shared;
-        let names = projects(home);
+        let mut names = projects(home);
+        s.favorites_first(&mut names);
         let tagged = tagged_hosts();
         let list: Vec<Value> = names
             .iter()
@@ -275,6 +276,7 @@ async fn overview(app: AppHandle) -> Res<Value> {
                 let dir = www_dir(home).join(name);
                 json!({
                     "name": name,
+                    "favorite": s.favorites.contains(name),
                     "url": s.url(name),
                     "stack": match detect_stack(&dir) { "Static" => t!("Static"), s => s.to_string() },
                     "proxy": s.proxy.get(name),
@@ -627,6 +629,24 @@ fn delete_profile(app: AppHandle, state: tauri::State<'_, AppState>, name: Strin
     inner.settings = s;
     drop(inner);
     changed(&app);
+    Ok(())
+}
+
+/// Marks or unmarks a project as a favorite (listed first).
+#[tauri::command]
+fn set_favorite(app: AppHandle, state: tauri::State<'_, AppState>, name: String, on: bool) -> Res<()> {
+    if !valid_name(&name) || !www_dir(&state.home).join(&name).is_dir() {
+        return Err(t!("Invalid project name."));
+    }
+    let mut inner = state.lock();
+    if on {
+        inner.settings.favorites.insert(name);
+    } else {
+        inner.settings.favorites.remove(&name);
+    }
+    inner.settings.save(&state.home)?;
+    drop(inner);
+    let _ = refresh_tray(&app);
     Ok(())
 }
 
@@ -1758,7 +1778,7 @@ async fn delete_project(app: AppHandle, name: String, with_db: bool) -> Res<Stri
         let _ = (std::fs::remove_file(crt), std::fs::remove_file(key));
         {
             let mut inner = state.lock();
-            if inner.settings.project_php.remove(&name).is_some() | inner.settings.ssl_projects.remove(&name) | inner.settings.proxy.remove(&name).is_some() | inner.settings.dev.remove(&name).is_some() | inner.settings.server.remove(&name).is_some() {
+            if inner.settings.project_php.remove(&name).is_some() | inner.settings.ssl_projects.remove(&name) | inner.settings.proxy.remove(&name).is_some() | inner.settings.dev.remove(&name).is_some() | inner.settings.server.remove(&name).is_some() | inner.settings.favorites.remove(&name) {
                 inner.settings.save(&state.home)?;
             }
         }
@@ -2175,7 +2195,9 @@ fn tray_menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
     menu.append(&PredefinedMenuItem::separator(app)?)?;
     let sites = Submenu::new(app, t!("Sites"), true)?;
     let settings = state.lock().settings.clone();
-    for name in projects(&state.home) {
+    let mut names = projects(&state.home);
+    settings.favorites_first(&mut names);
+    for name in names {
         sites.append(&item(&format!("site:{name}"), settings.url(&name).trim_end_matches('/'))?)?;
     }
     sites.append(&PredefinedMenuItem::separator(app)?)?;
@@ -2301,7 +2323,7 @@ fn main() {
             languages, translations, set_language, conf, set_conf, delete_project, clear_cache, apps, new_password, install_app, save_credentials,
             port_doctor, logs, log_tail, save_cron,
             deploy_info, deploy_save, deploy_forget, deploy_status, deploy_publish, deploy_download, deploy_clone, open_db,
-            set_dbadmin, set_db_password, import_sources, import_scan, import_run, pick_folder, import_sql, share_project, unshare_project, start_dev, stop_dev, project_commands, run_project_command, project_doctor, doctor_fix, linux_check, hosting_package, server_profile, set_server_profile, compat_report, save_server_probe, whats_new, notes_seen
+            set_dbadmin, set_db_password, import_sources, import_scan, import_run, pick_folder, import_sql, share_project, unshare_project, start_dev, stop_dev, project_commands, run_project_command, project_doctor, doctor_fix, linux_check, hosting_package, server_profile, set_server_profile, compat_report, save_server_probe, whats_new, notes_seen, set_favorite
         ])
         .on_window_event(|window, event| {
             // The close button hides to the tray; quitting is in the tray menu.
